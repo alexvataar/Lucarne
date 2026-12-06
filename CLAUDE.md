@@ -13,7 +13,9 @@ L'interface, les commentaires du code et les messages sont en français.
 2. **Aucune donnée personnelle dans le dépôt** (il est public) : ni fichier d'export `.json` de ses séries,
    ni clé TMDB, ni `config.ini`. La clé est saisie dans l'application et reste dans le téléphone.
 3. **À chaque version publiée, changer `VERSION` dans `sw.js` ET dans `app.js`** (même valeur). Sinon le téléphone
-   ne voit pas la mise à jour. Marquer la version publiée par une étiquette Git (`v1.0.0`, `v1.1.0`…).
+   ne voit pas la mise à jour. Chaque version publiée est marquée par une étiquette Git (`v1.0.0`, `v1.1.0`…).
+   La session de Claude ne peut pas envoyer d'étiquettes (refus 403 de la passerelle) : c'est Christian qui la crée
+   sur GitHub (Releases › Create a new release, cible = l'enregistrement de la version). Claude le lui rappelle.
 4. **Ne jamais perdre les données du téléphone.** Elles vivent dans IndexedDB, liées à l'adresse du site :
    l'adresse ne doit jamais changer. Tout changement de structure passe par la procédure « Schéma » ci-dessous.
 5. **Les anciens fichiers d'export doivent rester importables** (conversion dans `migrerExport`).
