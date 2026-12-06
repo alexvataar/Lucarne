@@ -1,0 +1,78 @@
+# Lucarne mobile – consignes pour Claude
+
+Application personnelle de suivi de séries (remplaçant de TV Time) pour Christian, installée sur son GSM Android
+comme application web installable (PWA). Publiée par GitHub Pages depuis la branche `main` :
+https://alexvataar.github.io/Lucarne/
+
+L'interface, les commentaires du code et les messages sont en français.
+
+## Règles impératives
+
+1. **Ne jamais travailler directement sur `main`.** GitHub Pages publie `main` : tout envoi sur `main` arrive sur le
+   téléphone. Travailler sur une branche (`v2`, `correction-xxx`…), et n'envoyer (push) qu'avec l'accord explicite de Christian.
+2. **Aucune donnée personnelle dans le dépôt** (il est public) : ni fichier d'export `.json` de ses séries,
+   ni clé TMDB, ni `config.ini`. La clé est saisie dans l'application et reste dans le téléphone.
+3. **À chaque version publiée, changer `VERSION` dans `sw.js` ET dans `app.js`** (même valeur). Sinon le téléphone
+   ne voit pas la mise à jour. Marquer la version publiée par une étiquette Git (`v1.0.0`, `v1.1.0`…).
+4. **Ne jamais perdre les données du téléphone.** Elles vivent dans IndexedDB, liées à l'adresse du site :
+   l'adresse ne doit jamais changer. Tout changement de structure passe par la procédure « Schéma » ci-dessous.
+5. **Les anciens fichiers d'export doivent rester importables** (conversion dans `migrerExport`).
+6. Chemins toujours relatifs (le site est servi sous `/Lucarne/`).
+
+## Fichiers
+
+| Fichier | Rôle |
+|---|---|
+| `index.html` | Coquille : bandeau de mise à jour, `#ecran` (onglets), `#fiche` (fiche plein écran), barre d'onglets |
+| `app.css` | Styles. Couleurs du thème Midnight (sombre par défaut, clair en option), reprises de l'interface PC |
+| `app.js` | Toute la logique, sans dépendance ni étape de compilation |
+| `sw.js` | Service worker : cache de l'application (hors connexion), cache des images TMDB, mise à jour sur demande |
+| `manifest.webmanifest`, `icons/` | Installation Android. Icône : arche violette `#A78BFA`, L blanc, fond `#101116` |
+| `fonts/` | Inter et Space Grotesk |
+
+## Architecture de `app.js`
+
+- **Stockage** : base IndexedDB `lucarne`, version 1, magasins `series`, `archives`, `episodes`, `vus`, `casting`,
+  `meta` (clés hors ligne = `serie_<numéro TMDB>`). Tout est chargé en mémoire au démarrage (`chargerTout`).
+- **Données d'une série** (`series`) : champs TMDB (`num`, `k`, `titre`, `original`, `langue`, `pays`, `annee`,
+  `premiere`, `derniere`, `statut_tmdb`, `format`, `genres[]`, `note_tmdb`, `votes`, `saisons`, `episodes`, `duree`,
+  `createur`, `acteurs[]`, `chaine`, `production`, `synopsis`, `affiche`, `fond`, `lien`) et champs personnels
+  (`statut`, `note`, `ambiance`, `theme`, `commentaire`). `s.vus` est calculé (nombre d'épisodes cochés), jamais stocké.
+- **`episodes[k]`** : `{maj, statut, saisons: [{n, nom, date, episodes: [{e, titre, date, duree}]}], prochain}` (saison 0 exclue).
+- **`vus[k]`** : `{"saison-épisode": "AAAA-MM-JJ" | null}`. La date est celle du cochage, `null` si inconnue (reprise de l'ancien compteur).
+  C'est la seule source de vérité de la progression.
+- **`casting[k]`** : `[{id, nom, role, photo, ordre, episodes}]`. `indexActeurs` (en mémoire) relie chaque acteur à ses séries.
+- **`meta`** : `reglages` (`cle` TMDB, `theme`), `listes` (statuts, ambiances, thèmes), `schema`, `derniereMaj`, `journal`, `dernierExport`.
+- **Navigation** par `location.hash` (le bouton retour d'Android fonctionne) : `#regarder`, `#liste`, `#ajouter`, `#profil`,
+  `#stats`, `#archives`, `#fiche/<k>`.
+- **TMDB** : `tmdb()` (clé v3 ou jeton v4 `eyJ…`, reprise sur 429/5xx), `ficheSerie`, `recupererEpisodes`, `rechercherTmdb`,
+  `ajouterSerie`, `mettreAJour` (4 requêtes en parallèle, automatique au plus une fois par 24 h).
+- **Export/import** : JSON `{format: "lucarne", version: <SCHEMA>, series, archives, episodes, vus, casting, listes}`.
+  La clé TMDB n'est jamais exportée.
+
+## Schéma : changer la structure des données
+
+1. Incrémenter `SCHEMA` dans `app.js`.
+2. Nouveau magasin IndexedDB : incrémenter la version dans `indexedDB.open("lucarne", N)` et le créer dans `onupgradeneeded`
+   (ne jamais supprimer ni vider un magasin existant). Ajouter son nom à `MAGASINS`, à l'export et à l'import.
+3. Écrire la conversion dans `migrerBase` (données du téléphone) et dans `migrerExport` (anciens fichiers). `migrerBase`
+   propose déjà un export de sécurité avant de convertir.
+4. Tester : import d'un export version précédente, puis mise à jour d'une base existante sans perte.
+
+## Tester
+
+Pas d'accès réseau à TMDB depuis l'environnement de Claude : tester avec Chrome sans écran (Playwright, fenêtre 390×844),
+le site servi en local (`python3 -m http.server`) et les appels `api.themoviedb.org` simulés par interception.
+Vérifier au minimum : import, cochage, export, ouverture hors connexion, apparition du bandeau « Recharger » après
+changement de `VERSION`, absence d'erreur dans la console. Le vrai test TMDB se fait sur le GSM de Christian.
+
+## Origine
+
+Portage de Lucarne PC (Python + Excel, dossier `G:\lucarne` de Christian, non versionné ici). Le script qui a converti
+les données PC en fichier d'import se trouve sur son PC dans `G:\lucarne\mobile\outils\convertir.py`.
+
+## Méthode de travail attendue
+
+Christian garde la conception et confie le développement. Poser les questions avant de coder, proposer la conception,
+signaler tout obstacle tout de suite, montrer le raisonnement, ne rien affirmer sans l'avoir vérifié, demander l'accord
+avant tout envoi sur GitHub.
