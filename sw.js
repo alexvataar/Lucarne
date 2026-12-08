@@ -1,7 +1,7 @@
 /* Lucarne – service worker
    Garde l'application disponible hors connexion et gère les mises à jour.
    À chaque nouvelle version : changer VERSION (ici ET dans app.js). */
-const VERSION = "1.0.0";
+const VERSION = "2.0.0";
 const CACHE_APP = "lucarne-app-" + VERSION;
 const CACHE_IMAGES = "lucarne-images";
 const FICHIERS = [
@@ -12,7 +12,9 @@ const FICHIERS = [
 
 self.addEventListener("install", e => {
   // Pas de skipWaiting automatique : l'application propose « Recharger » à l'utilisateur.
-  e.waitUntil(caches.open(CACHE_APP).then(c => c.addAll(FICHIERS)));
+  // cache: "reload" contourne le cache HTTP du navigateur (GitHub Pages le garde 10 min) :
+  // sans cela, une nouvelle version pourrait s'installer avec d'anciens fichiers.
+  e.waitUntil(caches.open(CACHE_APP).then(c => c.addAll(FICHIERS.map(f => new Request(f, {cache: "reload"})))));
 });
 
 self.addEventListener("activate", e => {
@@ -39,7 +41,9 @@ self.addEventListener("fetch", e => {
       const deja = await cache.match(req);
       if (deja) return deja;
       try {
-        const rep = await fetch(req);
+        // Délai maximal : une image bloquée retarderait aussi l'activation d'une nouvelle version.
+        const ctrl = new AbortController(), minuterie = setTimeout(() => ctrl.abort(), 8000);
+        const rep = await fetch(req, {signal: ctrl.signal}).finally(() => clearTimeout(minuterie));
         if (rep.ok || rep.type === "opaque") cache.put(req, rep.clone());
         return rep;
       } catch (err) {

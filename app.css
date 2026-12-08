@@ -248,3 +248,31 @@ details.saison summary button { min-height: 36px; padding: 0 10px; font-size: 12
 .pied-fiche button { width: 100%; margin-bottom: 8px; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* ---------- Acteurs (version 2) ---------- */
+a.lien-acteur { color: inherit; text-decoration: none; }
+a.personne.lien-acteur { border-radius: var(--radius); }
+a.personne.lien-acteur .nom { color: var(--accent); }
+a.hbar.lien-acteur .lab { color: var(--accent); }
+.barre-haut { padding: calc(var(--haut) + 6px) 8px 0; }
+.tete-acteur { display: flex; gap: 14px; padding: 6px 16px 0; }
+.tete-acteur img, .tete-acteur .ph-acteur { width: 110px; height: 165px; border-radius: 8px; object-fit: cover; flex-shrink: 0; background: var(--ph); }
+.tete-acteur .ph-acteur { display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: 700; color: var(--text-2); }
+.tete-acteur .txt { flex: 1; min-width: 0; padding-top: 4px; }
+.tete-acteur h1 { font-size: 22px; line-height: 1.2; margin: 0 0 6px; font-weight: 700; }
+.tete-acteur .sous { color: var(--text-2); font-size: 13px; margin-top: 2px; }
+.note-bas { font-size: 12px; color: var(--text-3); margin-top: 8px; }
+.role-serie { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); color: inherit; text-decoration: none; min-height: 60px; }
+.role-serie:first-of-type { border-top: 0; }
+.role-serie img, .role-serie .ph { width: 34px; height: 51px; border-radius: 4px; object-fit: cover; flex-shrink: 0; }
+.role-serie .qui { flex: 1; min-width: 0; }
+.role-serie .t { font-weight: 600; font-size: 14px; }
+.role-serie .an { color: var(--text-3); font-weight: 400; font-size: 12.5px; }
+.role-serie .role { font-size: 12.5px; color: var(--text-2); }
+.ligne-acteur { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); color: inherit; text-decoration: none; min-height: 60px; }
+.ligne-acteur .qui { flex: 1; min-width: 0; }
+.ligne-acteur .nom { font-weight: 600; font-size: 14px; }
+.ligne-acteur .role { font-size: 12.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ligne-acteur .nb { font-size: 13px; font-weight: 600; color: var(--accent); background: var(--accent-bg); border-radius: 6px; padding: 1px 8px; }
+#liste-acteurs > .lien { margin-top: 10px; }
+.ligne-acteur .photo { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; background: var(--ph); flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 13px; color: var(--text-2); font-weight: 600; }
