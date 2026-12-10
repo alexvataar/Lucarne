@@ -4,7 +4,7 @@
    Portage de Lucarne PC (interface.py, episodes.py, ajout_series.py, mise_a_jour_tmdb.py). */
 "use strict";
 
-const VERSION = "2.0.0";          // à changer en même temps que dans sw.js
+const VERSION = "2.1.0";          // à changer en même temps que dans sw.js
 const SCHEMA = 2;                 // version de la structure des données (2 : fiches acteurs)
 const API = "https://api.themoviedb.org/3";
 const IMG = "https://image.tmdb.org/t/p/";
@@ -998,21 +998,30 @@ function dessinerActeurs() {
       + `<div class="sous-titre">Le casting complet apparaîtra après la mise à jour TMDB.</div>`;
     return;
   }
-  const m = parCle(), communs = [], autres = [];
-  for (const a of liste) {
-    const e = indexActeurs.get(a.id), ailleurs = e ? e.series.filter(x => x.k !== k && m.has(x.k)) : [];
-    (ailleurs.length ? communs : autres).push({a, ailleurs});
+  // Importance d'un personnage = nombre d'épisodes où l'acteur apparaît ; à égalité, ordre TMDB (v2.1).
+  const tot = Number(s.episodes) || Math.max(1, ...liste.map(a => Number(a.episodes) || 0));
+  const seuilPrincipal = Math.max(1, Math.ceil(tot / 2));
+  const tries = [...liste].sort((x, y) => (Number(y.episodes) || 0) - (Number(x.episodes) || 0) || (x.ordre ?? 9999) - (y.ordre ?? 9999));
+  const groupes = [["Personnages principaux", []], ["Récurrents", []], ["Invités", []]];
+  for (const a of tries) {
+    const n = Number(a.episodes) || 0;
+    groupes[n >= seuilPrincipal ? 0 : n >= 3 ? 1 : 2][1].push(a);
   }
+  const m = parCle();
+  const ligne = a => {
+    const e = indexActeurs.get(a.id), ailleurs = e ? e.series.filter(x => x.k !== k && m.has(x.k)) : [];
+    return `<div class="acteur"><a class="personne lien-acteur" href="#acteur/${a.id}">${photoHtml(a.photo, a.nom)}
+        <div class="qui"><div class="nom">${esc(a.nom)}</div><div class="role">${esc(a.role || "Rôle non précisé")}${a.episodes ? ` · ${a.episodes} ép.` : ""}</div></div></a>
+      ${ailleurs.length ? `<div class="liens"><div class="aussi">Aussi dans ta collection :</div>${ailleurs.map(x => { const o = m.get(x.k);
+        return `<div class="mini" data-k="${x.k}">${img(o.affiche, "w92", "")}<span class="t">${esc(o.titre)}${x.role ? ` <span style="color:var(--text-3)">· ${esc(x.role)}</span>` : ""}</span>${pastille(o.note)}</div>`; }).join("")}</div>` : ""}</div>`;
+  };
   $("#titre-casting").textContent = `Casting · ${liste.length} acteurs`;
-  const limite = tousActeurs ? autres.length : 10;
-  box.innerHTML = (communs.length ? `<div class="sous-titre">Aussi dans ta collection (${communs.length})</div>` + communs.map(({a, ailleurs}) =>
-      `<div class="acteur"><a class="personne lien-acteur" href="#acteur/${a.id}">${photoHtml(a.photo, a.nom)}<div class="qui"><div class="nom">${esc(a.nom)}</div><div class="role">${esc(a.role || "")}${a.episodes ? ` · ${a.episodes} ép.` : ""}</div></div></a>
-       <div class="liens">${ailleurs.map(x => { const o = m.get(x.k); return `<div class="mini" data-k="${x.k}">${img(o.affiche, "w92", "")}<span class="t">${esc(o.titre)}${x.role ? ` <span style="color:var(--text-3)">· ${esc(x.role)}</span>` : ""}</span>${pastille(o.note)}</div>`; }).join("")}</div></div>`).join("")
-      : `<div class="sous-titre">Aucun acteur de cette série n'apparaît dans une autre série de ta collection.</div>`)
-    + (autres.length ? `<div class="sous-titre">Reste du casting</div>` + autres.slice(0, limite).map(({a}) =>
-      `<a class="personne lien-acteur" href="#acteur/${a.id}">${photoHtml(a.photo, a.nom)}<div class="qui"><div class="nom" style="font-weight:500">${esc(a.nom)}</div><div class="role">${esc(a.role || "")}</div></div></a>`).join("")
-      + (autres.length > limite ? `<button type="button" class="lien" id="voir-tout">Afficher tout le casting (${autres.length})</button>` : "") : "");
-  const b = $("#voir-tout"); if (b) b.onclick = () => { tousActeurs = true; dessinerActeurs(); };
+  box.innerHTML = groupes.filter(([, l]) => l.length).map(([titre, l]) => {
+    const replie = titre === "Invités" && !tousActeurs;
+    return `<div class="groupe-casting"><div class="sous-titre">${titre} (${l.length})</div>
+      ${replie ? `<button type="button" class="lien" id="voir-invites">Afficher les ${l.length} invités</button>` : l.map(ligne).join("")}</div>`;
+  }).join("");
+  const b = $("#voir-invites"); if (b) b.onclick = () => { tousActeurs = true; dessinerActeurs(); };
 }
 
 // ======================================================================

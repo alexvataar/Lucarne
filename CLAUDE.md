@@ -44,6 +44,8 @@ L'interface, les commentaires du code et les messages sont en français.
 - **`vus[k]`** : `{"saison-épisode": "AAAA-MM-JJ" | null}`. La date est celle du cochage, `null` si inconnue (reprise de l'ancien compteur).
   C'est la seule source de vérité de la progression.
 - **`casting[k]`** : `[{id, nom, role, photo, ordre, episodes}]`. `indexActeurs` (en mémoire) relie chaque acteur à ses séries.
+  Affichage (v2.1) : tri par nombre d'épisodes décroissant, puis `ordre` TMDB (ce champ seul ne reflète pas l'importance) ;
+  groupes « Personnages principaux » (≥ moitié des épisodes de la série), « Récurrents » (≥ 3), « Invités » (repliés).
 - **`acteurs`** (depuis la v2, clé = identifiant TMDB de la personne) : fiches chargées à la demande à l'ouverture
   `{id, nom, photo, bio, bio_langue, naissance, deces, lieu, metier, imdb, roles_tv: [{num, role, episodes}], maj}`,
   rafraîchies au-delà de 90 jours. Biographie française, sinon anglaise (`bio_langue: "en"`, affichée avec [EN]).
