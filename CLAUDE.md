@@ -34,13 +34,14 @@ L'interface, les commentaires du code et les messages sont en français.
 
 ## Architecture de `app.js`
 
-- **Stockage** : base IndexedDB `lucarne`, version 2 (schéma 2), magasins `series`, `archives`, `episodes`, `vus`, `casting`,
-  `meta`, `acteurs` (clés hors ligne = `serie_<numéro TMDB>`). Tout est chargé en mémoire au démarrage (`chargerTout`).
+- **Stockage** : base IndexedDB `lucarne`, version 3 (schéma 3), magasins `series`, `archives`, `episodes`, `vus`, `casting`,
+  `meta`, `acteurs`, `details_episodes`, `commentaires_episodes` (clés hors ligne = `serie_<numéro TMDB>`). Tout est chargé en mémoire au démarrage (`chargerTout`).
 - **Données d'une série** (`series`) : champs TMDB (`num`, `k`, `titre`, `original`, `langue`, `pays`, `annee`,
   `premiere`, `derniere`, `statut_tmdb`, `format`, `genres[]`, `note_tmdb`, `votes`, `saisons`, `episodes`, `duree`,
   `createur`, `acteurs[]`, `chaine`, `production`, `synopsis`, `affiche`, `fond`, `lien`) et champs personnels
   (`statut`, `note`, `ambiance`, `theme`, `commentaire`). `s.vus` est calculé (nombre d'épisodes cochés), jamais stocké.
-- **`episodes[k]`** : `{maj, statut, saisons: [{n, nom, date, episodes: [{e, titre, date, duree}]}], prochain}` (saison 0 exclue).
+- **`episodes[k]`** : `{maj, statut, saisons: [{n, nom, date, episodes: [{e, titre, date, duree, resume, image, note, votes, type}]}], prochain}`
+  (saison 0 exclue ; `resume`, `image` = still TMDB, `note`, `votes`, `type` (finale, mid_season) ajoutés en v3, remplis à la mise à jour TMDB).
 - **`vus[k]`** : `{"saison-épisode": "AAAA-MM-JJ" | null}`. La date est celle du cochage, `null` si inconnue (reprise de l'ancien compteur).
   C'est la seule source de vérité de la progression.
 - **`casting[k]`** : `[{id, nom, role, photo, ordre, episodes}]`. `indexActeurs` (en mémoire) relie chaque acteur à ses séries.
@@ -50,13 +51,19 @@ L'interface, les commentaires du code et les messages sont en français.
   `{id, nom, photo, bio, bio_langue, naissance, deces, lieu, metier, imdb, roles_tv: [{num, role, episodes}], maj}`,
   rafraîchies au-delà de 90 jours. Biographie française, sinon anglaise (`bio_langue: "en"`, affichée avec [EN]).
   Les rôles « dans ta collection » combinent le casting local et `roles_tv` (crédits TV TMDB) : `rolesDansCollection`.
+- **`details_episodes`** (v3, clé `serie_X|saison-épisode`) : chargés à l'ouverture de la page épisode, gardés 90 jours :
+  `{invites: [{id, nom, role, photo}], realisation: [], scenario: [], resume, resume_langue, image, note, votes, type, maj}`.
+  Le résumé anglais (`resume_langue: "en"`) sert quand TMDB n'a pas de résumé français.
+- **`commentaires_episodes`** (v3, même clé) : `{texte, maj}`, commentaire personnel de Christian sur un épisode.
+  Donnée personnelle : jamais écrasée par TMDB, toujours exportée. Clé supprimée quand le commentaire est vidé.
 - **`meta`** : `reglages` (`cle` TMDB, `theme`), `listes` (statuts, ambiances, thèmes), `schema`, `derniereMaj`, `journal`, `dernierExport`.
 - **Navigation** par `location.hash` (le bouton retour d'Android fonctionne) : `#regarder`, `#liste`, `#ajouter`, `#profil`,
-  `#stats`, `#archives`, `#acteurs` (liste), `#fiche/<k>`, `#acteur/<id>` (fiche acteur, dans le même conteneur `#fiche`).
+  `#stats`, `#archives`, `#acteurs` (liste), `#fiche/<k>`, `#acteur/<id>`, `#episode/<k>/<saison>/<épisode>` (dans le même conteneur `#fiche` ;
+  précédent/suivant d'un épisode remplace l'entrée d'historique).
 - **TMDB** : `tmdb()` (clé v3 ou jeton v4 `eyJ…`, reprise sur 429/5xx), `ficheSerie`, `recupererEpisodes`, `rechercherTmdb`,
   `ajouterSerie`, `mettreAJour` (4 requêtes en parallèle, automatique au plus une fois par 24 h).
-- **Export/import** : JSON `{format: "lucarne", version: <SCHEMA>, series, archives, episodes, vus, casting, acteurs, listes}`.
-  Un export version 1 (sans `acteurs`) est converti par `migrerExport`.
+- **Export/import** : JSON `{format: "lucarne", version: <SCHEMA>, series, archives, episodes, vus, casting, acteurs, details_episodes, commentaires_episodes, listes}`.
+  Les exports version 1 et 2 sont convertis par `migrerExport` (`acteurs`, `details_episodes` et `commentaires_episodes` vides).
   La clé TMDB n'est jamais exportée.
 
 ## Schéma : changer la structure des données

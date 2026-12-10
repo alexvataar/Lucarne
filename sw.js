@@ -1,7 +1,7 @@
 /* Lucarne – service worker
    Garde l'application disponible hors connexion et gère les mises à jour.
    À chaque nouvelle version : changer VERSION (ici ET dans app.js). */
-const VERSION = "2.1.0";
+const VERSION = "3.0.0";
 const CACHE_APP = "lucarne-app-" + VERSION;
 const CACHE_IMAGES = "lucarne-images";
 const FICHIERS = [
