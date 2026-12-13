@@ -20,6 +20,8 @@ L'interface, les commentaires du code et les messages sont en français.
    l'adresse ne doit jamais changer. Tout changement de structure passe par la procédure « Schéma » ci-dessous.
 5. **Les anciens fichiers d'export doivent rester importables** (conversion dans `migrerExport`).
 6. Chemins toujours relatifs (le site est servi sous `/Lucarne/`).
+7. **Le design est figé par `DESIGN.md`** (version 4.0.0). Toute modification visuelle le respecte ; une exception se décide
+   avec Christian et s'inscrit d'abord dans `DESIGN.md`.
 
 ## Fichiers
 
