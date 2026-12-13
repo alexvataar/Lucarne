@@ -25,12 +25,12 @@ L'interface, les commentaires du code et les messages sont en français.
 
 | Fichier | Rôle |
 |---|---|
-| `index.html` | Coquille : bandeau de mise à jour, `#ecran` (onglets), `#fiche` (fiche plein écran), barre d'onglets |
-| `app.css` | Styles. Couleurs du thème Midnight (sombre par défaut, clair en option), reprises de l'interface PC |
+| `index.html` | Coquille : bandeau de mise à jour, `#barre-app` (logo et nom), `#ecran` (onglets), `#fiche` (fiche plein écran), barre d'onglets |
+| `app.css` | Styles. Depuis la 4.0 : style « catalogue » inspiré de la charte Renault (MIT) : noir, blanc, accent jaune `#F5C400` (texte noir dessus), angles droits (2 px), pilules seulement pour filtres et badges, titres Manrope 800 en capitales. Thème sombre par défaut, clair en option (`--trait`, `--jaune`, `--bande`, `--inv-bg` en plus des variables existantes) |
 | `app.js` | Toute la logique, sans dépendance ni étape de compilation |
 | `sw.js` | Service worker : cache de l'application (hors connexion), cache des images TMDB, mise à jour sur demande |
-| `manifest.webmanifest`, `icons/` | Installation Android. Icône : arche violette `#A78BFA`, L blanc, fond `#101116` |
-| `fonts/` | Inter et Space Grotesk |
+| `manifest.webmanifest`, `icons/` | Installation Android. Logo 4.0 « L plein » : L noir dessiné (pas de police) sur fond jaune `#F5C400` (`icons/logo.svg`, aussi affiché dans l'app via `LOGO`) |
+| `fonts/` | Manrope (variable, licence OFL : `OFL-Manrope.txt`) |
 
 ## Architecture de `app.js`
 

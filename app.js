@@ -4,7 +4,8 @@
    Portage de Lucarne PC (interface.py, episodes.py, ajout_series.py, mise_a_jour_tmdb.py). */
 "use strict";
 
-const VERSION = "3.0.0";          // à changer en même temps que dans sw.js
+const VERSION = "4.0.0";          // à changer en même temps que dans sw.js
+const LOGO = `<img class="logo-mini" src="icons/logo.svg" alt="Lucarne" width="26" height="26">`;
 const SCHEMA = 3;                 // version de la structure des données (2 : fiches acteurs ; 3 : détails et commentaires des épisodes)
 const API = "https://api.themoviedb.org/3";
 const IMG = "https://image.tmdb.org/t/p/";
@@ -723,7 +724,7 @@ function vueProfil() {
 function appliquerTheme(t) {
   document.documentElement.dataset.theme = t;
   try { localStorage.setItem("theme", t); } catch (e) {}
-  document.querySelector('meta[name="theme-color"]').content = t === "sombre" ? "#101116" : "#F5F5F8";
+  document.querySelector('meta[name="theme-color"]').content = t === "sombre" ? "#0B0B0B" : "#FFFFFF";
 }
 
 function vueArchives() {
@@ -862,7 +863,7 @@ function ouvrirFiche(s) {
     s.statut_tmdb ? `<span class="chip">${esc(s.statut_tmdb)}</span>` : "", s.format ? `<span class="chip">${esc(s.format)}</span>` : ""].join("");
   f.innerHTML = `
     <div class="bandeau" style="${s.fond ? `background-image:url('${esc(s.fond)}')` : ""}">
-      <div class="actions-haut"><button type="button" id="f-retour" aria-label="Retour"><svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg></button></div></div>
+      <div class="actions-haut"><button type="button" id="f-retour" aria-label="Retour"><svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg></button>${LOGO}</div></div>
     <div class="tete c${classeNote(s.note)}" id="f-tete">${img(s.affiche, "w185", "")}
       <div class="txt"><h1>${esc(s.titre)}</h1><div class="sous">${sousTitre}</div></div></div>
     <div class="corps">
@@ -1117,7 +1118,7 @@ function dessinerActeur(id, erreur) {
   else if (enCours) bio = `<p class="sous-titre">Chargement de la biographie…</p>`;
   else bio = `<p class="sous-titre">${(meta.reglages || {}).cle ? "Hors connexion : la biographie se chargera à la prochaine ouverture avec une connexion." : "Saisis ta clé TMDB dans Profil pour charger la biographie."}</p>`;
   $("#fiche").innerHTML = `
-    <div class="barre-haut"><button type="button" class="retour" id="f-retour">‹ Retour</button></div>
+    <div class="barre-haut"><button type="button" class="retour" id="f-retour">‹ Retour</button>${LOGO}</div>
     <div class="tete-acteur">${photo ? `<img src="${IMG}w342${esc(photo)}" alt="" onerror="this.outerHTML='<div class=&quot;ph-acteur&quot;>${esc(initiales(nom))}</div>'">` : `<div class="ph-acteur">${esc(initiales(nom))}</div>`}
       <div class="txt"><h1>${esc(nom)}</h1>${lignes.map(l => `<div class="sous">${l}</div>`).join("")}
         ${fiche && fiche.metier && fiche.metier !== "Acting" ? `<div class="sous">${esc(fiche.metier)}</div>` : ""}</div></div>
@@ -1248,7 +1249,7 @@ function dessinerEpisode(s, sn, en, erreur) {
   else bas = `<p class="sous-titre">${(meta.reglages || {}).cle ? "Hors connexion : invités et équipe se chargeront à la prochaine ouverture avec une connexion." : "Saisis ta clé TMDB dans Profil pour charger les invités et l'équipe."}</p>`;
   const lienNav = (x, sens) => x ? `<button type="button" class="nav-ep" data-va="${x[0]}/${x[1]}">${sens === -1 ? "‹ " : ""}${SE(x[0], x[1])}${sens === 1 ? " ›" : ""}</button>` : `<span></span>`;
   $("#fiche").innerHTML = `
-    <div class="barre-haut"><button type="button" class="retour" id="f-retour">‹ ${esc(s.titre)}</button></div>
+    <div class="barre-haut"><button type="button" class="retour" id="f-retour">‹ ${esc(s.titre)}</button>${LOGO}</div>
     <div class="vignette-ep">${image ? `<img src="${IMG}w780${esc(image)}" alt="" onerror="this.remove()">` : ""}</div>
     <div class="corps">
       <div class="se-ep">${SE(sn, en)}${type ? `<span class="badge">${esc(TYPES_EP[type] || type)}</span>` : ""}</div>
