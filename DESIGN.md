@@ -214,6 +214,9 @@ Badge « nouveaux épisodes » jaune collé en haut à gauche.
 
 **Blocs et indicateurs** (Profil, Statistiques, Fiche) : aplat `--surface-2`, angles droits ; indicateurs chiffrés en 26 px 800.
 
+**Rappel d'export** (« À regarder », au-dessus du titre, au-delà de 30 jours sans export) : bloc `--surface-2`, texte 13 px `--text`,
+deux boutons secondaires « Exporter » et « Plus tard ». Jamais de jaune : l'action principale de l'écran reste la coche.
+
 **Barres de progression** : 3 px (listes), 4 px (mise à jour), 6 px (fiche) ; piste `--track`, remplissage jaune
 (noir en clair dans les listes) ; vert `--ok` quand la série est terminée.
 
