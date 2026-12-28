@@ -50,7 +50,7 @@ button.primaire:active { background: var(--btn-h); }
 button.primaire:disabled { background: var(--btn-dis); border-color: var(--btn-dis); color: var(--text-3); }
 button.danger { color: var(--danger); border-color: var(--danger); background: transparent; }
 button.lien { background: none; border: 0; color: var(--accent); padding: 0; min-height: 44px; text-decoration: underline; }
-input[type=search], input[type=text], input[type=password], select, textarea {
+input[type=search], input[type=text], input[type=password], input[type=date], select, textarea {
   width: 100%; font: inherit; font-family: var(--police); color: inherit; min-height: 48px; padding: 8px 2px;
   border: 0; border-bottom: 1px solid var(--trait); border-radius: 0; background: transparent; }
 select { padding-right: 0; }
@@ -137,6 +137,7 @@ body.fiche-ouverte #toast { bottom: calc(var(--bas) + 24px); }
 .agenda-ligne .ser { font-weight: 700; font-size: 14px; }
 .agenda-ligne .epi { font-size: 12.5px; color: var(--text-2); }
 .badge { display: inline-block; background: var(--jaune); color: #000000; font-size: 10.5px; padding: 1px 8px; border-radius: var(--pilule); margin-left: 6px; font-weight: 800; font-family: var(--police-capitales); text-transform: uppercase; letter-spacing: .3px; vertical-align: 1px; }
+.badge.film { background: var(--inv-bg); color: var(--inv-txt); }
 .badge.new { background: var(--jaune); color: #000000; }
 .option-ligne { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 400; font-family: var(--police); text-transform: none; letter-spacing: 0; color: var(--text-2); margin: 4px 0 0; min-height: 44px; }
 .option-ligne input { width: 20px; height: 20px; accent-color: var(--jaune); }
@@ -156,6 +157,7 @@ body.fiche-ouverte #toast { bottom: calc(var(--bas) + 24px); }
 .tuile .cadre .barre { position: absolute; left: 0; right: 0; bottom: 0; margin: 0; background: rgba(0,0,0,.55); }
 .tuile .cadre .barre > div { background: var(--jaune); }
 .tuile .cadre .nv { position: absolute; top: 0; left: 0; background: var(--jaune); color: #000000; font-size: 10.5px; font-weight: 800; padding: 2px 6px; font-family: var(--police-capitales); text-transform: uppercase; letter-spacing: .3px; }
+.tuile .cadre .nv.film { background: var(--inv-bg); color: var(--inv-txt); }
 .tuile .t { font-size: 12.5px; font-weight: 700; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .legende { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11.5px; color: var(--text-2); margin: 20px 0 0; }
 .legende span { display: inline-flex; align-items: center; gap: 4px; }
@@ -241,6 +243,7 @@ body.fiche-ouverte #toast { bottom: calc(var(--bas) + 24px); }
 .grille2 .large { grid-column: 1 / 3; }
 .err-champ { color: var(--danger); font-size: 12px; margin-top: 3px; font-family: var(--police); text-transform: none; letter-spacing: 0; }
 .prochain { display: flex; align-items: center; gap: 12px; background: var(--bande); color: var(--bande-txt); padding: 12px 14px; margin-top: 14px; }
+.prochain.suivi { margin: 0 0 16px; }
 .prochain .txt { flex: 1; min-width: 0; font-size: 14px; } .prochain .txt .d { font-size: 12.5px; color: var(--bande-2); }
 .prochain .coche { border-color: var(--jaune); color: var(--jaune); }
 .prochain .coche.fait { color: #000000; }

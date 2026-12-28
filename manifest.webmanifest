@@ -1,7 +1,7 @@
 {
   "name": "Lucarne",
   "short_name": "Lucarne",
-  "description": "Suivi personnel des séries",
+  "description": "Suivi personnel des séries et des films",
   "lang": "fr",
   "start_url": "./",
   "scope": "./",

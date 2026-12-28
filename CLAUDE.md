@@ -1,6 +1,6 @@
 # Lucarne mobile – consignes pour Claude
 
-Application personnelle de suivi de séries (remplaçant de TV Time) pour Christian, installée sur son GSM Android
+Application personnelle de suivi de séries et de films (remplaçant de TV Time) pour Christian, installée sur son GSM Android
 comme application web installable (PWA). Publiée par GitHub Pages depuis la branche `main` :
 https://alexvataar.github.io/Lucarne/
 
@@ -36,8 +36,8 @@ L'interface, les commentaires du code et les messages sont en français.
 
 ## Architecture de `app.js`
 
-- **Stockage** : base IndexedDB `lucarne`, version 3 (schéma 3), magasins `series`, `archives`, `episodes`, `vus`, `casting`,
-  `meta`, `acteurs`, `details_episodes`, `commentaires_episodes` (clés hors ligne = `serie_<numéro TMDB>`). Tout est chargé en mémoire au démarrage (`chargerTout`).
+- **Stockage** : base IndexedDB `lucarne`, version 4 (schéma 4), magasins `series`, `archives`, `episodes`, `vus`, `casting`,
+  `meta`, `acteurs`, `details_episodes`, `commentaires_episodes`, `films` (clés = `serie_<numéro TMDB>` ou `film_<numéro TMDB>`). Tout est chargé en mémoire au démarrage (`chargerTout`).
 - **Données d'une série** (`series`) : champs TMDB (`num`, `k`, `titre`, `original`, `langue`, `pays`, `annee`,
   `premiere`, `derniere`, `statut_tmdb`, `format`, `genres[]`, `note_tmdb`, `votes`, `saisons`, `episodes`, `duree`,
   `createur`, `acteurs[]`, `chaine`, `production`, `synopsis`, `affiche`, `fond`, `lien`) et champs personnels
@@ -58,6 +58,13 @@ L'interface, les commentaires du code et les messages sont en français.
   Le résumé anglais (`resume_langue: "en"`) sert quand TMDB n'a pas de résumé français.
 - **`commentaires_episodes`** (v3, même clé) : `{texte, maj}`, commentaire personnel de Christian sur un épisode.
   Donnée personnelle : jamais écrasée par TMDB, toujours exportée. Clé supprimée quand le commentaire est vidé.
+- **`films`** (v5, schéma 4, clé `film_<numéro TMDB>` ; TMDB numérote films et séries séparément, un même numéro peut exister des deux côtés) :
+  champs TMDB (`num`, `k`, `titre`, `original`, `langue`, `pays`, `annee`, `sortie`, `sortie_be`, `statut_tmdb`, `genres[]`, `note_tmdb`, `votes`,
+  `duree`, `realisation[]`, `synopsis`, `affiche`, `fond`, `lien`, `maj`) et suivi personnel limité à l'essentiel par choix de Christian :
+  `statut` (« À voir » ou « Vu »), `vu_le` (AAAA-MM-JJ ou `null`), `note`. Ni ambiance, ni thème, ni commentaire, ni revisionnages.
+  `sortie` = sortie belge si TMDB la connaît (`sortie_be`), sinon date générale ; une ressortie belge de plus d'un an est ignorée (`dateSortie`).
+  Le casting est dans `casting` (sans `episodes`, trié par `ordre`), les films archivés dans `archives`. `estFilm(x)` lit la clé ; `tous()` = séries et films.
+  Affichage : mêlés aux séries dans « Ma liste », section « Films à voir » (5, puis dépliable) et « À venir » dans « À regarder ». Statistiques : séries seulement.
 - **`meta`** : `reglages` (`cle` TMDB, `theme`), `listes` (statuts, ambiances, thèmes), `schema`, `derniereMaj`, `journal`, `dernierExport`,
   `rappelReporte` (date du dernier « Plus tard »). Rappel d'export dans « À regarder » au-delà de 30 jours, report de 7 jours (`texteRappelExport`) ;
   un import reprend la date du fichier (`exporte_le`) comme `dernierExport`.
@@ -65,9 +72,10 @@ L'interface, les commentaires du code et les messages sont en français.
   `#stats`, `#archives`, `#acteurs` (liste), `#fiche/<k>`, `#acteur/<id>`, `#episode/<k>/<saison>/<épisode>` (dans le même conteneur `#fiche` ;
   précédent/suivant d'un épisode remplace l'entrée d'historique).
 - **TMDB** : `tmdb()` (clé v3 ou jeton v4 `eyJ…`, reprise sur 429/5xx), `ficheSerie`, `recupererEpisodes`, `rechercherTmdb`,
-  `ajouterSerie`, `mettreAJour` (4 requêtes en parallèle, automatique au plus une fois par 24 h).
-- **Export/import** : JSON `{format: "lucarne", version: <SCHEMA>, series, archives, episodes, vus, casting, acteurs, details_episodes, commentaires_episodes, listes}`.
-  Les exports version 1 et 2 sont convertis par `migrerExport` (`acteurs`, `details_episodes` et `commentaires_episodes` vides).
+  `ajouterSerie`, `ficheFilm`, `ajouterFilm`, `mettreAJour` (4 requêtes en parallèle, automatique au plus une fois par 24 h ;
+  un film déjà vu n'est rafraîchi qu'au-delà de 30 jours). La recherche interroge séries et films, puis intercale les résultats.
+- **Export/import** : JSON `{format: "lucarne", version: <SCHEMA>, series, films, archives, episodes, vus, casting, acteurs, details_episodes, commentaires_episodes, listes}`.
+  Les exports version 1 à 3 sont convertis par `migrerExport` (`acteurs`, `details_episodes`, `commentaires_episodes` et `films` vides selon la version).
   La clé TMDB n'est jamais exportée. Le partage envoie un `.txt` (Chrome Android refuse le `.json`), le téléchargement un `.json` ; contenu identique.
   Si le partage échoue, le fichier va dans Téléchargements et l'application le dit.
 
@@ -90,6 +98,7 @@ l'application affiche alors de fermer puis rouvrir Lucarne, ce qui termine la mi
 
 Pas d'accès réseau à TMDB depuis l'environnement de Claude : tester avec Chrome sans écran (Playwright, fenêtre 390×844),
 le site servi en local (`python3 -m http.server`) et les appels `api.themoviedb.org` simulés par interception.
+L'interception fausse les rechargements de page une fois le service worker actif : tester le hors connexion sans interception.
 Vérifier au minimum : import, cochage, export, ouverture hors connexion, apparition du bandeau « Recharger » après
 changement de `VERSION`, absence d'erreur dans la console. Le vrai test TMDB se fait sur le GSM de Christian.
 

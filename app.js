@@ -4,9 +4,9 @@
    Portage de Lucarne PC (interface.py, episodes.py, ajout_series.py, mise_a_jour_tmdb.py). */
 "use strict";
 
-const VERSION = "4.1.1";          // à changer en même temps que dans sw.js
+const VERSION = "5.0.0";          // à changer en même temps que dans sw.js
 const LOGO = `<img class="logo-mini" src="icons/logo.svg" alt="Lucarne" width="26" height="26">`;
-const SCHEMA = 3;                 // version de la structure des données (2 : fiches acteurs ; 3 : détails et commentaires des épisodes)
+const SCHEMA = 4;                 // version de la structure des données (2 : fiches acteurs ; 3 : détails et commentaires des épisodes ; 4 : films)
 const API = "https://api.themoviedb.org/3";
 const IMG = "https://image.tmdb.org/t/p/";
 const LANGUE = "fr-FR";
@@ -14,14 +14,18 @@ const DELAI_MAJ_H = 24;           // mise à jour TMDB automatique au plus une f
 const DELAI_EXPORT_J = 30;        // rappel d'export au-delà de 30 jours
 const REPORT_RAPPEL_J = 7;        // « Plus tard » masque le rappel pendant 7 jours
 const DELAI_ACTEUR_J = 90;        // une fiche acteur est rafraîchie au-delà de 90 jours
+const DELAI_FILM_VU_J = 30;       // un film déjà vu n'est rafraîchi qu'au-delà de 30 jours
+const MAX_FILMS_A_VOIR = 5;       // « À regarder » : au-delà, les films à voir sont repliés
 
 const STATUTS_TMDB = { "Returning Series": "En cours de diffusion", "Ended": "Terminée", "Canceled": "Annulée",
   "In Production": "En production", "Planned": "Prévue", "Pilot": "Pilote" };
 const TYPES_TMDB = { "Scripted": "Fiction", "Miniseries": "Mini-série", "Documentary": "Documentaire",
   "Reality": "Téléréalité", "Talk Show": "Talk-show", "News": "Information", "Video": "Vidéo" };
 const CHAMPS_PERSO = ["statut", "note", "ambiance", "theme", "commentaire"];
+const STATUTS_FILM = { "Released": "Sorti", "Post Production": "En postproduction", "In Production": "En production",
+  "Planned": "Prévu", "Rumored": "Annoncé", "Canceled": "Annulé" };
 const SUIVIS = { saisons: "Saisons", episodes: "Épisodes totaux", statut_tmdb: "Statut TMDB" };
-const FILTRES = ["Toutes", "En cours", "À voir", "En pause", "En attente", "Terminée", "Abandonnée", "Nouveaux épisodes"];
+const FILTRES = ["Tout", "Séries", "Films", "En cours", "À voir", "Vu", "En pause", "En attente", "Terminée", "Abandonnée", "Nouveaux épisodes"];
 const PALIERS = [[9, 5, "9 et plus"], [8, 4, "8 à 8,9"], [7, 3, "7 à 7,9"], [5, 2, "5 à 6,9"], [-Infinity, 1, "Moins de 5"]];
 
 // ======================================================================
@@ -36,6 +40,8 @@ const aujourdhui = () => new Date().toLocaleDateString("sv-SE");   // AAAA-MM-JJ
 const SE = (s, e) => `S${String(s).padStart(2, "0")}E${String(e).padStart(2, "0")}`;
 const dateFr = d => d ? new Date(d + "T12:00:00").toLocaleDateString("fr-BE", {day: "numeric", month: "short", year: "numeric"}) : "";
 const dateCourte = d => d ? new Date(d + "T12:00:00").toLocaleDateString("fr-BE", {weekday: "short", day: "numeric", month: "short"}) : "";
+const dureeFr = m => m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}` : `${m} min`;
+const pluriel = (n, mot) => `${n.toLocaleString("fr-BE")} ${mot}${n > 1 ? "s" : ""}`;
 const initiales = n => String(n || "?").split(/\s+/).map(x => x[0]).slice(0, 2).join("").toUpperCase().replace(/É/g, "E");   // « É » → « E » en capitales (DESIGN.md)
 const image = (url, taille) => url ? String(url).replace(/\/t\/p\/[a-z0-9]+\//, `/t/p/${taille}/`) : "";
 const SVG_BULLE = `<svg class="bulle" viewBox="0 0 24 24" role="img" aria-label="commenté"><path d="M4 5h16v11H9l-5 4z"/></svg>`;
@@ -46,6 +52,7 @@ function classeNote(n) {
   for (const [min, c] of PALIERS) if (Number(n) >= min) return c;
   return 0;
 }
+const BADGE_FILM = `<span class="badge film">Film</span>`;
 const pastille = n => `<span class="pastille n${classeNote(n)}">${virgule(n)}</span>`;
 
 function toast(msg, erreur) {
@@ -60,12 +67,12 @@ function img(url, taille, cls, alt = "") {
 // ======================================================================
 // Stockage (IndexedDB)
 // ======================================================================
-const MAGASINS = ["series", "archives", "episodes", "vus", "casting", "meta", "acteurs", "details_episodes", "commentaires_episodes"];
+const MAGASINS = ["series", "archives", "episodes", "vus", "casting", "meta", "acteurs", "details_episodes", "commentaires_episodes", "films"];
 let base = null;
 
 function ouvrirBase() {
   return new Promise((ok, ko) => {
-    const r = indexedDB.open("lucarne", 3);
+    const r = indexedDB.open("lucarne", 4);
     r.onupgradeneeded = () => { for (const m of MAGASINS) if (!r.result.objectStoreNames.contains(m)) r.result.createObjectStore(m); };
     r.onsuccess = () => ok(r.result);
     r.onerror = () => ko(r.error);
@@ -94,17 +101,21 @@ function toutLire(magasin) {
 // ======================================================================
 // Données en mémoire
 // ======================================================================
-let series = [], archives = [], episodes = {}, vus = {}, casting = {}, meta = {}, fichesActeurs = {}, detailsEpisodes = {}, commentairesEpisodes = {};
+let series = [], films = [], archives = [], episodes = {}, vus = {}, casting = {}, meta = {}, fichesActeurs = {}, detailsEpisodes = {}, commentairesEpisodes = {};
 let indexActeurs = new Map();
-const parCle = () => new Map(series.map(s => [s.k, s]));
+// Un film se reconnaît à sa clé : « film_<numéro TMDB> » (TMDB numérote films et séries séparément).
+const estFilm = x => String(x.k).startsWith("film_");
+const tous = () => [...series, ...films];
+const parTitre = (a, b) => String(a.titre).localeCompare(String(b.titre), "fr", {sensitivity: "base"});
+const parCle = () => new Map(tous().map(s => [s.k, s]));
 
 async function chargerTout() {
-  const [s, a, e, v, c, m, ac, de, ce] = await Promise.all(MAGASINS.map(toutLire));
-  series = Object.values(s); archives = Object.values(a); episodes = e; vus = v; casting = c; meta = m; fichesActeurs = ac; detailsEpisodes = de; commentairesEpisodes = ce;
+  const [s, a, e, v, c, m, ac, de, ce, fi] = await Promise.all(MAGASINS.map(toutLire));
+  series = Object.values(s); archives = Object.values(a); episodes = e; vus = v; casting = c; meta = m; fichesActeurs = ac; detailsEpisodes = de; commentairesEpisodes = ce; films = Object.values(fi);
   for (const x of series) x.vus = nbVus(x);
   trier(); indexer();
 }
-function trier() { series.sort((a, b) => String(a.titre).localeCompare(String(b.titre), "fr", {sensitivity: "base"})); }
+function trier() { series.sort(parTitre); films.sort(parTitre); }
 const nbVus = s => Object.keys(vus[s.k] || {}).length;
 const sauverSerie = s => { const {vus: _v, ...propre} = s; return ecrire("series", s.k, propre); };
 const listes = () => {
@@ -120,7 +131,7 @@ const listes = () => {
 
 function indexer() {
   indexActeurs = new Map();
-  const presentes = new Set(series.map(s => s.k));
+  const presentes = new Set(tous().map(s => s.k));
   for (const [k, liste] of Object.entries(casting)) {
     if (!presentes.has(k)) continue;
     for (const a of liste || []) {
@@ -156,6 +167,15 @@ const restants = s => { const v = vus[s.k] || {}; return ordreDiffuses(s.k).filt
 const derniereVue = k => Object.values(vus[k] || {}).filter(Boolean).sort().pop() || "";
 const aNouveaux = s => s.statut === "Terminée" && Number(s.episodes) > 0 && (s.vus || 0) < Number(s.episodes);
 
+// ---------- Films ----------
+const sorti = f => f.sortie ? f.sortie <= aujourdhui() : f.statut_tmdb === "Sorti";
+// Enregistre d'abord, puis met la mémoire à jour : un échec d'écriture ne laisse pas d'état faux à l'écran.
+async function modifierFilm(f, champs) {
+  await ecrire("films", f.k, {...f, ...champs});
+  Object.assign(f, champs);
+}
+const marquerVu = f => modifierFilm(f, {statut: "Vu", vu_le: aujourdhui()});
+
 async function cocher(s, cocherListe, decocherListe) {
   const v = {...(vus[s.k] || {})}, auj = aujourdhui();
   for (const c of cocherListe || []) if (!(c in v)) v[c] = auj;
@@ -182,6 +202,10 @@ function calendrier() {
         else if (a < ep.date && ep.date <= fin) { it.premier = ep.e === 1; aVenir.push(it); }
       }
     }
+  }
+  for (const f of films) {
+    if (f.statut === "Vu" || sorti(f)) continue;
+    if (f.sortie) aVenir.push({k: f.k, date: f.sortie}); else annonces.push({k: f.k, nom: f.statut_tmdb || "Pas encore sorti", date: null});
   }
   aVenir.sort((x, y) => x.date.localeCompare(y.date) || x.k.localeCompare(y.k) || x.s - y.s || x.e - y.e);
   annonces.sort((x, y) => (x.date || "9999").localeCompare(y.date || "9999"));
@@ -276,11 +300,61 @@ async function recupererEpisodes(num) {
     prochain: nx ? {s: nx.season_number, e: nx.episode_number, titre: nx.name, date: nx.air_date} : null};
 }
 
+// Date de sortie retenue : la sortie belge (cinéma d'abord), sinon la date générale de TMDB.
+// Une sortie belge postérieure de plus d'un an est une ressortie : elle est ignorée.
+function dateSortie(d) {
+  const be = (((d.release_dates || {}).results || []).find(r => r.iso_3166_1 === "BE") || {}).release_dates || [];
+  const premiere = types => be.filter(x => types.includes(x.type) && x.release_date).map(x => x.release_date.slice(0, 10)).sort()[0];
+  const belge = premiere([2, 3]) || premiere([4, 5, 6]), generale = d.release_date || null;
+  if (belge && (!generale || new Date(belge) - new Date(generale) < 365 * 864e5)) return {sortie: belge, sortie_be: true};
+  return {sortie: generale, sortie_be: false};
+}
+async function ficheFilm(num) {
+  const d = await tmdb(`/movie/${num}`, {language: LANGUE, append_to_response: "credits,release_dates"});
+  if (!d) return null;
+  let synopsis = d.overview || "";
+  if (!synopsis) { const en = await tmdb(`/movie/${num}`, {language: "en-US"}); if (en && en.overview) synopsis = "[EN] " + en.overview; }
+  const credits = d.credits || {}, dates = dateSortie(d), annee = String(d.release_date || dates.sortie || "").slice(0, 4);
+  const cast = (credits.cast || []).filter(a => a.id).sort((a, b) => (a.order ?? 9999) - (b.order ?? 9999)).slice(0, 150)
+    .map(a => ({id: a.id, nom: a.name, role: a.character || "", photo: a.profile_path || "", ordre: a.order ?? 9999}));
+  const pays = (d.origin_country || []).length ? d.origin_country : (d.production_countries || []).map(p => p.iso_3166_1);
+  return {
+    num: Number(num), k: "film_" + num,
+    titre: d.title || "", original: d.original_title || "", langue: d.original_language || "",
+    pays: pays.join(", "), annee: annee ? Number(annee) : null, ...dates,
+    statut_tmdb: STATUTS_FILM[d.status] || d.status || null,
+    genres: (d.genres || []).map(g => g.name).filter(Boolean).slice(0, 5),
+    note_tmdb: Math.round((d.vote_average || 0) * 10) / 10, votes: d.vote_count || 0, duree: d.runtime || null,
+    realisation: [...new Set((credits.crew || []).filter(c => c.job === "Director").map(c => c.name).filter(Boolean))],
+    synopsis, affiche: url(d.poster_path, "w342"), fond: url(d.backdrop_path, "w780"),
+    lien: `https://www.themoviedb.org/movie/${num}?language=fr`, maj: aujourdhui(),
+    _casting: cast,
+  };
+}
+
+// Séries et films sont cherchés séparément puis intercalés : chaque liste garde l'ordre de pertinence de TMDB.
 async function rechercherTmdb(q) {
-  const d = await tmdb("/search/tv", {query: q, language: LANGUE, include_adult: "false"}) || {};
-  return (d.results || []).slice(0, 15).map(r => ({
-    num: r.id, titre: r.name, original: r.original_name, annee: (r.first_air_date || "").slice(0, 4),
+  const params = {query: q, language: LANGUE, include_adult: "false"};
+  const [tv, cine] = await Promise.all([tmdb("/search/tv", params), tmdb("/search/movie", params)]);
+  const lire = (d, prefixe) => ((d || {}).results || []).slice(0, 15).map(r => ({
+    k: prefixe + r.id, num: r.id, titre: r.name || r.title, original: r.original_name || r.original_title,
+    annee: (r.first_air_date || r.release_date || "").slice(0, 4),
     affiche: r.poster_path ? IMG + "w154" + r.poster_path : "", synopsis: (r.overview || "").slice(0, 260)}));
+  const s = lire(tv, "serie_"), f = lire(cine, "film_"), out = [];
+  for (let i = 0; i < Math.max(s.length, f.length); i++) out.push(...[s[i], f[i]].filter(Boolean));
+  return out;
+}
+
+async function ajouterFilm(num) {
+  const k = "film_" + num;
+  if (films.some(f => f.k === k)) throw new Error("Ce film est déjà dans ta liste.");
+  const d = await ficheFilm(num);
+  if (!d) throw new Error("Film introuvable sur TMDB.");
+  const {_casting, ...champs} = d;
+  const f = {...champs, statut: "À voir", vu_le: null, note: null, ajoute_le: new Date().toISOString()};
+  await transaction(["films", "casting"], "readwrite", t => { t.objectStore("films").put(f, k); t.objectStore("casting").put(_casting, k); });
+  casting[k] = _casting; films.push(f); trier(); indexer();
+  return f;
 }
 
 async function ajouterSerie(num) {
@@ -303,33 +377,52 @@ async function ajouterSerie(num) {
   return s;
 }
 
-async function archiverSerie(s) {
-  const {vus: _v, ...a} = s; a.archive_le = aujourdhui();
-  await transaction(["series", "archives"], "readwrite", t => { t.objectStore("archives").put(a, s.k); t.objectStore("series").delete(s.k); });
-  archives.push(a); series = series.filter(x => x.k !== s.k); indexer();
+// Archives communes aux séries et aux films : la clé dit dans quel magasin restaurer.
+async function archiver(s) {
+  const {vus: _v, ...a} = s, magasin = estFilm(s) ? "films" : "series"; a.archive_le = aujourdhui();
+  await transaction([magasin, "archives"], "readwrite", t => { t.objectStore("archives").put(a, s.k); t.objectStore(magasin).delete(s.k); });
+  archives.push(a); series = series.filter(x => x.k !== s.k); films = films.filter(x => x.k !== s.k); indexer();
 }
-async function restaurerSerie(k) {
+async function restaurer(k) {
   const a = archives.find(x => x.k === k); if (!a) return;
-  const {archive_le, ...s} = a;
-  await transaction(["series", "archives"], "readwrite", t => { t.objectStore("series").put(s, k); t.objectStore("archives").delete(k); });
-  archives = archives.filter(x => x.k !== k); s.vus = nbVus(s); series.push(s); trier(); indexer();
+  const {archive_le, ...s} = a, magasin = estFilm(s) ? "films" : "series";
+  await transaction([magasin, "archives"], "readwrite", t => { t.objectStore(magasin).put(s, k); t.objectStore("archives").delete(k); });
+  archives = archives.filter(x => x.k !== k);
+  if (estFilm(s)) films.push(s); else { s.vus = nbVus(s); series.push(s); }
+  trier(); indexer();
 }
 
 // ---------- Mise à jour TMDB de toute la collection (portage de mise_a_jour_tmdb.py) ----------
+const filmAMettreAJour = f => f.statut !== "Vu" || !f.maj || (Date.now() - new Date(f.maj + "T12:00:00").getTime()) > DELAI_FILM_VU_J * 864e5;
+// Renvoie les changements à noter au journal, ou null si le film n'existe plus sur TMDB.
+async function mettreAJourFilm(f) {
+  const d = await ficheFilm(f.num);
+  if (!d) return null;
+  if (!films.includes(f)) return [];          // archivé pendant la mise à jour
+  const {_casting, num, k, ...champs} = d;
+  const modifs = f.sortie !== d.sortie ? [`Sortie : ${dateFr(f.sortie) || "inconnue"} → ${dateFr(d.sortie) || "inconnue"}`] : [];
+  Object.assign(f, champs);
+  await transaction(["films", "casting"], "readwrite", t => { t.objectStore("films").put({...f}, f.k); t.objectStore("casting").put(_casting, f.k); });
+  casting[f.k] = _casting;
+  return modifs;
+}
 const etatMaj = {enCours: false, fait: 0, total: 0, message: ""};
 async function mettreAJour() {
   if (etatMaj.enCours) return;
   if (!navigator.onLine) { etatMaj.message = "Hors connexion : mise à jour TMDB reportée."; return; }
-  Object.assign(etatMaj, {enCours: true, fait: 0, total: series.length, message: "Mise à jour TMDB en cours…"});
+  const file = [...series, ...films.filter(filmAMettreAJour)];
+  Object.assign(etatMaj, {enCours: true, fait: 0, total: file.length, message: "Mise à jour TMDB en cours…"});
   rafraichirMaj();
-  const journal = [], file = [...series];
+  const journal = [];
   let erreurs = 0, changements = 0;
   async function ouvrier() {
     while (file.length) {
       const s = file.shift();
       try {
-        const f = await ficheSerie(s.num);
-        if (!f) { journal.push(`${s.titre} : introuvable sur TMDB, fiche laissée telle quelle.`); }
+        const f = estFilm(s) ? null : await ficheSerie(s.num);
+        const modifsFilm = estFilm(s) ? await mettreAJourFilm(s) : null;
+        if (modifsFilm) { if (modifsFilm.length) { changements++; journal.push(`${s.titre} : ${modifsFilm.join(" ; ")}`); } }
+        else if (!f) { journal.push(`${s.titre} : introuvable sur TMDB, fiche laissée telle quelle.`); }
         else {
           let eps = null;
           try { eps = await recupererEpisodes(s.num); } catch (e) { eps = null; }
@@ -360,7 +453,7 @@ async function mettreAJour() {
     meta.journal = {date: meta.derniereMaj, lignes: journal};
     await ecrire("meta", "derniereMaj", meta.derniereMaj);
     await ecrire("meta", "journal", meta.journal);
-    etatMaj.message = `Données TMDB à jour : ${etatMaj.fait} séries, ${changements} changement(s)` + (erreurs ? `, ${erreurs} erreur(s).` : ".");
+    etatMaj.message = `Données TMDB à jour : ${pluriel(etatMaj.fait, "titre")}, ${changements} changement(s)` + (erreurs ? `, ${erreurs} erreur(s).` : ".");
   }
   etatMaj.enCours = false;
   rafraichirMaj();
@@ -368,7 +461,7 @@ async function mettreAJour() {
   if ($("#fiche").hidden && (ici === "regarder" || ici === "liste")) router();   // pas sous une fiche, ni pendant une saisie
 }
 function majAutoSiNecessaire() {
-  if (!(meta.reglages || {}).cle || !series.length) return;
+  if (!(meta.reglages || {}).cle || !tous().length) return;
   const d = meta.derniereMaj ? new Date(meta.derniereMaj) : null;
   if (!d || (Date.now() - d.getTime()) > DELAI_MAJ_H * 3600e3) mettreAJour();
 }
@@ -385,7 +478,7 @@ function rafraichirMaj() {
 // ======================================================================
 function construireExport() {
   return {format: "lucarne", version: SCHEMA, exporte_le: new Date().toISOString(), origine: "Lucarne mobile " + VERSION,
-    series: series.map(({vus: _v, ...s}) => s), archives, episodes, vus, casting, acteurs: fichesActeurs, details_episodes: detailsEpisodes, commentaires_episodes: commentairesEpisodes, listes: meta.listes || listes()};
+    series: series.map(({vus: _v, ...s}) => s), films, archives, episodes, vus, casting, acteurs: fichesActeurs, details_episodes: detailsEpisodes, commentaires_episodes: commentairesEpisodes, listes: meta.listes || listes()};
 }
 async function exporter(partager) {
   const nom = `lucarne-sauvegarde-${new Date().toLocaleString("sv-SE").slice(0, 16).replace(/[-: ]/g, "").replace(/^(\d{8})/, "$1-")}`;
@@ -433,11 +526,13 @@ async function importer(texte) {
   if (!d || d.format !== "lucarne" || !Array.isArray(d.series)) throw new Error("Ce fichier n'est pas une sauvegarde Lucarne.");
   if (d.version > SCHEMA) throw new Error("Cette sauvegarde vient d'une version plus récente de Lucarne : mets d'abord l'application à jour.");
   d = migrerExport(d);
-  const n = d.series.length, nv = Object.values(d.vus || {}).reduce((a, v) => a + Object.keys(v).length, 0);
-  if (series.length && !confirm(`Remplacer tes ${series.length} séries actuelles par les ${n} séries de ce fichier (${nv} épisodes vus) ?\n\nConseil : exporte d'abord tes données actuelles si tu n'es pas sûr.`)) return false;
-  if (!series.length && !confirm(`Importer ${n} séries et ${nv} épisodes vus ?`)) return false;
-  await transaction(["series", "archives", "episodes", "vus", "casting", "meta", "acteurs", "details_episodes", "commentaires_episodes"], "readwrite", t => {
-    for (const m of ["series", "archives", "episodes", "vus", "casting", "acteurs", "details_episodes", "commentaires_episodes"]) t.objectStore(m).clear();
+  const contenu = (s, f) => pluriel(s, "série") + (f ? ` et ${pluriel(f, "film")}` : "");
+  const n = contenu(d.series.length, d.films.length), nv = Object.values(d.vus || {}).reduce((a, v) => a + Object.keys(v).length, 0);
+  if (tous().length && !confirm(`Remplacer ta collection actuelle (${contenu(series.length, films.length)}) par celle de ce fichier (${n}, ${nv} épisodes vus) ?\n\nConseil : exporte d'abord tes données actuelles si tu n'es pas sûr.`)) return false;
+  if (!tous().length && !confirm(`Importer ${n}, avec ${nv} épisodes vus ?`)) return false;
+  await transaction(["series", "archives", "episodes", "vus", "casting", "meta", "acteurs", "details_episodes", "commentaires_episodes", "films"], "readwrite", t => {
+    for (const m of ["series", "archives", "episodes", "vus", "casting", "acteurs", "details_episodes", "commentaires_episodes", "films"]) t.objectStore(m).clear();
+    for (const f of d.films) t.objectStore("films").put(f, f.k);
     for (const [cle, v] of Object.entries(d.commentaires_episodes || {})) t.objectStore("commentaires_episodes").put(v, cle);
     for (const [cle, v] of Object.entries(d.details_episodes || {})) t.objectStore("details_episodes").put(v, cle);
     for (const [id, f] of Object.entries(d.acteurs || {})) t.objectStore("acteurs").put(f, Number(id));
@@ -461,6 +556,8 @@ function migrerExport(d) {
   // Conversions des anciens fichiers d'export, version par version.
   if ((d.version || 1) < 2) d.acteurs = {};          // v1 → v2 : pas encore de fiches acteurs
   if ((d.version || 1) < 3) { d.details_episodes = {}; d.commentaires_episodes = {}; } // v2 → v3
+  if ((d.version || 1) < 4) d.films = [];            // v3 → v4 : pas encore de films
+  d.films = d.films || [];
   d.version = SCHEMA;
   return d;
 }
@@ -469,7 +566,7 @@ async function migrerBase() {
   if (actuel >= SCHEMA) { if (!meta.schema) await ecrire("meta", "schema", SCHEMA); meta.schema = SCHEMA; return; }
   // Export de sécurité proposé avant toute conversion.
   if (confirm("Cette nouvelle version de Lucarne doit convertir tes données. Exporter une sauvegarde de sécurité avant ?")) await exporter(false);
-  // v1 → v2 : magasin « acteurs » ; v2 → v3 : magasins « details_episodes » et « commentaires_episodes ». Créés vides à l'ouverture de la base ;
+  // v1 → v2 : magasin « acteurs » ; v2 → v3 : magasins « details_episodes » et « commentaires_episodes ». v3 → v4 : magasin « films ». Créés vides à l'ouverture de la base ;
   // les résumés et vignettes des épisodes arrivent à la mise à jour TMDB suivante. Rien d'autre ne change.
   await ecrire("meta", "schema", SCHEMA); meta.schema = SCHEMA;
 }
@@ -480,6 +577,7 @@ async function demanderStockagePersistant() {
 // ======================================================================
 // Navigation
 // ======================================================================
+let tousFilms = false;                 // « À regarder » : films à voir dépliés
 let filtre = null, recherche = "", inclureAbandon = false, ficheOuverte = null, tousActeurs = false;
 let ongletCourant = null, depuisFiche = false, derniereFicheK = null, acteurOuvert = null, episodeOuvert = null;
 const positions = {};
@@ -493,7 +591,7 @@ function router() {
   if (h.startsWith("fiche/") || h.startsWith("acteur/") || h.startsWith("episode/")) {
     if ($("#fiche").hidden && ongletCourant) positions[ongletCourant] = window.scrollY;
     if (h.startsWith("fiche/")) {
-      const s = series.find(x => x.k === h.slice(6));
+      const s = tous().find(x => x.k === h.slice(6));
       if (s) { ouvrirFiche(s); $("#fiche").scrollTop = positionsFiche[h] || 0; return; }
     } else if (h.startsWith("episode/")) {
       const [, k, sn, en] = h.split("/"), s = series.find(x => x.k === k);
@@ -525,12 +623,14 @@ document.addEventListener("click", e => {
 // ======================================================================
 // Écran « À regarder »
 // ======================================================================
+// Après un cochage : ne redessine que si l'on est toujours sur l'écran (l'utilisateur a pu changer d'onglet entre-temps).
+function redessinerRegarder() { if (ongletCourant === "regarder" && $("#fiche").hidden) vueRegarder(); }
 function vueRegarder() {
   const ecran = $("#ecran");
-  if (!series.length && !archives.length) {
+  if (!tous().length && !archives.length) {
     ecran.innerHTML = `<div class="entete-ecran"><h1>Bienvenue</h1></div>
       <div class="bloc"><h2>Ta collection est vide</h2>
-        <p class="aide">Importe le fichier de sauvegarde préparé depuis Lucarne PC, ou commence une collection neuve en saisissant ta clé TMDB dans Profil puis en ajoutant des séries.</p>
+        <p class="aide">Importe le fichier de sauvegarde préparé depuis Lucarne PC, ou commence une collection neuve en saisissant ta clé TMDB dans Profil puis en ajoutant des séries ou des films.</p>
         <div class="rangee"><button type="button" class="primaire" id="b-importer-accueil">Importer une sauvegarde</button>
         <button type="button" onclick="location.hash='#profil'">Aller au Profil</button></div></div>`;
     $("#b-importer-accueil").onclick = () => $("#fichier-import").click();
@@ -550,9 +650,18 @@ function vueRegarder() {
         <div class="barre"><div style="width:${pct}%"></div></div></div>
       <button type="button" class="coche" data-vu="${s.k}|${p}" aria-label="Marquer ${esc(SE(t.saison.n, t.ep.e))} de ${esc(s.titre)} comme vu">${SVG_COCHE}</button></div>`;
   }).join("");
+  const aVoir = films.filter(f => f.statut !== "Vu" && sorti(f)).sort((a, b) => String(b.ajoute_le || "").localeCompare(String(a.ajoute_le || "")) || parTitre(a, b));
+  const cartesFilms = l => l.map(f => `<div class="carte-ep c${classeNote(f.note)}">
+      ${img(f.affiche, "w154", "affiche")}
+      <div class="info" data-k="${f.k}"><div class="t">${esc(f.titre)}</div>
+        <div class="e">${[f.annee, f.duree ? dureeFr(f.duree) : ""].filter(Boolean).join(" · ")}</div>
+        <div class="r">${(f.genres || []).slice(0, 2).map(esc).join(", ")}</div></div>
+      <button type="button" class="coche" data-film="${f.k}" aria-label="Marquer ${esc(f.titre)} comme vu">${SVG_COCHE}</button></div>`).join("");
   const cal = calendrier(), m = parCle();
   const garde = it => { const s = m.get(it.k); return s && (inclureAbandon || s.statut !== "Abandonnée"); };
   const ligne = it => { const s = m.get(it.k);
+    if (estFilm(s)) return `<div class="agenda-ligne" data-k="${it.k}"><span class="date">${dateCourte(it.date)}</span>${img(s.affiche, "w92", "")}
+      <div><div class="ser">${esc(s.titre)}${BADGE_FILM}</div><div class="epi">${s.sortie_be ? "Sortie en Belgique" : "Sortie"}</div></div><span></span></div>`;
     return `<div class="agenda-ligne" data-k="${it.k}"><span class="date">${dateCourte(it.date)}</span>${img(s.affiche, "w92", "")}
       <div><div class="ser">${esc(s.titre)}${it.premier ? `<span class="badge">${it.s === 1 ? "Nouvelle série" : "Nouvelle saison"}</span>` : ""}</div>
       <div class="epi">${SE(it.s, it.e)}${it.titre ? " · " + esc(it.titre) : ""}</div></div>${pastille(s.note)}</div>`; };
@@ -573,17 +682,20 @@ function vueRegarder() {
   $("#ecran").innerHTML = `
     ${rappel ? `<div class="bloc rappel-export"><p class="aide">${rappel}</p>
       <div class="rangee"><button type="button" id="b-rappel-exporter">Exporter</button><button type="button" id="b-rappel-plus-tard">Plus tard</button></div></div>` : ""}
-    <div class="entete-ecran"><h1>À regarder</h1><span class="compte">${enCours.length} série${enCours.length > 1 ? "s" : ""} en cours</span></div>
+    <div class="entete-ecran"><h1>À regarder</h1><span class="compte">${pluriel(enCours.length, "série")} en cours${films.length ? `<br>${pluriel(aVoir.length, "film")} à voir` : ""}</span></div>
     ${cartes(enCours) || `<div class="vide">Aucune série « En cours » avec un épisode à regarder.</div>`}
     ${aJour.length ? `<div class="sous-titre">À jour, en attente de nouveaux épisodes : ${aJour.map(s => esc(s.titre)).join(", ")}.</div>` : ""}
     ${nouveaux.length ? `<h2 class="titre-section">Nouveaux épisodes (séries terminées)</h2>${cartes(nouveaux)}` : ""}
+    ${aVoir.length ? `<h2 class="titre-section">Films à voir</h2>${cartesFilms(tousFilms ? aVoir : aVoir.slice(0, MAX_FILMS_A_VOIR))}
+      ${aVoir.length > MAX_FILMS_A_VOIR && !tousFilms ? `<button type="button" class="lien" id="tous-films">Afficher les ${aVoir.length} films à voir</button>` : ""}` : ""}
     <h2 class="titre-section">À venir</h2>
     <label class="option-ligne"><input type="checkbox" id="inclure-abandon"${inclureAbandon ? " checked" : ""}> Inclure les séries abandonnées</label>
     ${[...groupes.entries()].map(([g, l]) => `<h3 class="sous-titre">${esc(g)}</h3>${l.map(ligne).join("")}`).join("")
-      || `<div class="vide">Aucun épisode annoncé dans les six prochains mois.</div>`}
-    ${annonces.length ? `<h3 class="sous-titre">Saisons annoncées, épisodes pas encore connus</h3>${annonces.map(a => { const s = m.get(a.k);
+      || `<div class="vide">${films.length ? "Aucun épisode ni film annoncé." : "Aucun épisode annoncé dans les six prochains mois."}</div>`}
+    ${[["Saisons annoncées, épisodes pas encore connus", annonces.filter(a => !a.k.startsWith("film_"))], ["Films sans date de sortie", annonces.filter(a => a.k.startsWith("film_"))]]
+      .filter(([, l]) => l.length).map(([titre, l]) => `<h3 class="sous-titre">${titre}</h3>${l.map(a => { const s = m.get(a.k);
       return `<div class="agenda-ligne" data-k="${a.k}"><span class="date">${a.date ? dateCourte(a.date) : "Date inconnue"}</span>${img(s.affiche, "w92", "")}
-        <div><div class="ser">${esc(s.titre)}</div><div class="epi">${esc(a.nom)}</div></div>${pastille(s.note)}</div>`; }).join("")}` : ""}`;
+        <div><div class="ser">${esc(s.titre)}</div><div class="epi">${esc(a.nom)}</div></div>${estFilm(s) ? "<span></span>" : pastille(s.note)}</div>`; }).join("")}`).join("")}`;
   if (rappel) {
     $("#b-rappel-exporter").onclick = async e => { if (await partagerExport(e.currentTarget)) { const b = $(".rappel-export"); if (b) b.remove(); } };
     $("#b-rappel-plus-tard").onclick = async () => {
@@ -592,6 +704,13 @@ function vueRegarder() {
     };
   }
   $("#inclure-abandon").onchange = e => { inclureAbandon = e.target.checked; vueRegarder(); };
+  const plusFilms = $("#tous-films"); if (plusFilms) plusFilms.onclick = () => { tousFilms = true; const y = window.scrollY; vueRegarder(); window.scrollTo(0, y); };
+  $("#ecran").querySelectorAll("button[data-film]").forEach(b => b.onclick = async () => {
+    const f = films.find(x => x.k === b.dataset.film);
+    b.classList.add("fait"); b.disabled = true;
+    try { await marquerVu(f); toast(`${f.titre} vu`); setTimeout(redessinerRegarder, 350); }
+    catch (e) { toast(e.message, true); vueRegarder(); }
+  });
   $("#ecran").querySelectorAll("button[data-vu]").forEach(b => b.onclick = async () => {
     const [k, c] = b.dataset.vu.split("|"); const s = series.find(x => x.k === k);
     b.classList.add("fait"); b.disabled = true;
@@ -608,11 +727,11 @@ function vueRegarder() {
 // ======================================================================
 // Écran « Ma liste »
 // ======================================================================
-const correspond = (s, f) => f === "Toutes" ? true : f === "Nouveaux épisodes" ? aNouveaux(s) : s.statut === f;
+const correspond = (s, f) => f === "Tout" ? true : f === "Séries" ? !estFilm(s) : f === "Films" ? estFilm(s) : f === "Nouveaux épisodes" ? aNouveaux(s) : s.statut === f;
 function vueListe() {
-  const notees = series.filter(s => classeNote(s.note) > 0).length;
+  const notees = tous().filter(s => classeNote(s.note) > 0).length;
   $("#ecran").innerHTML = `
-    <div class="entete-ecran"><h1>Ma liste</h1><span class="compte">${series.length} séries · ${notees} notées</span></div>
+    <div class="entete-ecran"><h1>Ma liste</h1><span class="compte">${pluriel(series.length, "série")} · ${films.length ? `${pluriel(films.length, "film")}<br>${pluriel(notees, "noté")}` : pluriel(notees, "notée")}</span></div>
     <label class="cache" for="recherche">Rechercher un titre</label>
     <input type="search" id="recherche" placeholder="Rechercher un titre" autocomplete="off" value="${esc(recherche)}">
     <div class="filtres" id="filtres"></div>
@@ -621,29 +740,29 @@ function vueListe() {
       .map(([c, l]) => `<span class="c${c}"><i></i>${l}</span>`).join("")}</div>`;
   $("#recherche").oninput = e => { recherche = e.target.value; dessinerGrille(); };
   $("#filtres").onclick = e => { const b = e.target.closest(".filtre"); if (!b) return;
-    filtre = b.dataset.f === "Toutes" || filtre === b.dataset.f ? null : b.dataset.f; dessinerFiltres(); dessinerGrille(); };
+    filtre = b.dataset.f === "Tout" || filtre === b.dataset.f ? null : b.dataset.f; dessinerFiltres(); dessinerGrille(); };
   dessinerFiltres(); dessinerGrille();
 }
 function dessinerFiltres() {
   $("#filtres").innerHTML = FILTRES.map(f => {
-    const n = series.filter(s => correspond(s, f)).length;
+    const n = tous().filter(s => correspond(s, f)).length;
     if (f === "Nouveaux épisodes" && !n) return "";
-    const actif = f === "Toutes" ? !filtre : filtre === f;
+    const actif = f === "Tout" ? !filtre : filtre === f;
     return `<button type="button" class="filtre${actif ? " actif" : ""}" data-f="${esc(f)}" aria-pressed="${actif}">${esc(f)}<span class="n">${n}</span></button>`;
   }).join("");
 }
 function dessinerGrille() {
   const q = norm(recherche.trim());
-  const v = series.filter(s => (!filtre || correspond(s, filtre)) && (!q || norm(s.titre).includes(q) || norm(s.original).includes(q)));
+  const v = tous().sort(parTitre).filter(s => (!filtre || correspond(s, filtre)) && (!q || norm(s.titre).includes(q) || norm(s.original).includes(q)));
   $("#grille").innerHTML = v.map(s => {
-    const tot = Number(s.episodes) || 0, pct = tot ? Math.min(100, Math.round(s.vus / tot * 100)) : 0;
+    const tot = Number(s.episodes) || 0, pct = estFilm(s) ? (s.statut === "Vu" ? 100 : 0) : tot ? Math.min(100, Math.round(s.vus / tot * 100)) : 0;
     return `<a class="tuile c${classeNote(s.note)}" href="#fiche/${s.k}">
       <div class="cadre"><div class="ini">${esc(s.titre)}</div>
         ${s.affiche ? `<img src="${esc(image(s.affiche, "w185"))}" alt="" loading="lazy" onerror="this.remove()">` : ""}
-        ${aNouveaux(s) ? `<span class="nv">Nouveau</span>` : ""}
+        ${estFilm(s) ? `<span class="nv film">Film</span>` : aNouveaux(s) ? `<span class="nv">Nouveau</span>` : ""}
         <div class="barre${pct >= 100 ? " fini" : ""}"><div style="width:${pct}%"></div></div></div>
       <div class="t">${esc(s.titre)}</div></a>`;
-  }).join("") || `<div class="vide" style="grid-column:1/-1">Aucune série ne correspond.</div>`;
+  }).join("") || `<div class="vide" style="grid-column:1/-1">Aucun titre ne correspond.</div>`;
 }
 
 // ======================================================================
@@ -654,10 +773,10 @@ function vueAjouter() {
   const sansCle = !(meta.reglages || {}).cle;
   $("#ecran").innerHTML = `
     <div class="entete-ecran"><h1>Ajouter</h1></div>
-    ${sansCle ? `<div class="bloc"><p class="aide">Saisis d'abord ta clé TMDB dans Profil pour pouvoir chercher des séries.</p><button type="button" onclick="location.hash='#profil'">Aller au Profil</button></div>` : ""}
+    ${sansCle ? `<div class="bloc"><p class="aide">Saisis d'abord ta clé TMDB dans Profil pour pouvoir chercher des séries et des films.</p><button type="button" onclick="location.hash='#profil'">Aller au Profil</button></div>` : ""}
     <form class="form-ligne" id="form-recherche" role="search">
       <label class="cache" for="q-ajout">Titre à rechercher sur TMDB</label>
-      <input type="search" id="q-ajout" placeholder="Titre de la série" autocomplete="off" value="${esc(derniereRecherche)}" enterkeyhint="search">
+      <input type="search" id="q-ajout" placeholder="Titre de la série ou du film" autocomplete="off" value="${esc(derniereRecherche)}" enterkeyhint="search">
       <button type="submit" class="primaire">Chercher</button></form>
     <div id="resultats"></div>`;
   $("#form-recherche").onsubmit = async e => {
@@ -669,23 +788,26 @@ function vueAjouter() {
     catch (err) { $("#resultats").innerHTML = `<div class="err-champ">${esc(err.message)}</div>`; }
   };
   $("#resultats").onclick = async e => {
-    const b = e.target.closest("button[data-num]"); if (!b) return;
+    const b = e.target.closest("button[data-ajout]"); if (!b) return;
     b.disabled = true; b.textContent = "Ajout…";
-    try { const s = await ajouterSerie(Number(b.dataset.num)); toast(`« ${s.titre} » ajoutée`); allerFiche(s.k); }
+    try {
+      const [type, num] = b.dataset.ajout.split("_"), film = type === "film";
+      const s = await (film ? ajouterFilm : ajouterSerie)(Number(num)); toast(`« ${s.titre} » ajouté${film ? "" : "e"}`); allerFiche(s.k);
+    }
     catch (err) { b.disabled = false; b.textContent = "Ajouter"; toast(err.message, true); }
   };
   if (derniersResultats.length) dessinerResultats();
 }
 function dessinerResultats() {
-  const presentes = new Set(series.map(s => s.k)), archivees = new Set(archives.map(a => a.k));
+  const presentes = new Set(tous().map(s => s.k)), archivees = new Set(archives.map(a => a.k));
   $("#resultats").innerHTML = derniersResultats.map(x => {
-    const k = "serie_" + x.num;
+    const k = x.k, film = estFilm(x);
     return `<div class="resultat">${x.affiche ? `<img src="${esc(x.affiche)}" alt="" loading="lazy">` : `<div class="ph"></div>`}
-      <div class="info"><div class="t">${esc(x.titre)}</div>
+      <div class="info"><div class="t">${esc(x.titre)}${film ? BADGE_FILM : ""}</div>
         <div class="s">${[x.annee, x.original !== x.titre ? x.original : ""].filter(Boolean).map(esc).join(" · ")}</div>
         <div class="syn">${esc(x.synopsis)}</div></div>
-      ${presentes.has(k) ? `<span class="deja">Dans ta liste</span>` : archivees.has(k) ? `<span class="deja">Archivée</span>`
-        : `<button type="button" class="primaire" data-num="${x.num}">Ajouter</button>`}</div>`;
+      ${presentes.has(k) ? `<span class="deja">Dans ta liste</span>` : archivees.has(k) ? `<span class="deja">${film ? "Archivé" : "Archivée"}</span>`
+        : `<button type="button" class="primaire" data-ajout="${k}">Ajouter</button>`}</div>`;
   }).join("") || `<div class="vide">Aucun résultat sur TMDB.</div>`;
 }
 
@@ -701,31 +823,33 @@ const hRestantes = s => Math.max(0, (Number(s.episodes) || 0) - (s.vus || 0)) * 
 
 function vueProfil() {
   const r = meta.reglages || {};
-  const notees = series.filter(s => classeNote(s.note) > 0);
+  const notees = tous().filter(s => classeNote(s.note) > 0), filmsVus = films.filter(f => f.statut === "Vu");
   const moy = notees.length ? notees.reduce((a, s) => a + Number(s.note), 0) / notees.length : 0;
-  const nv = series.reduce((a, s) => a + (s.vus || 0), 0), h = series.reduce((a, s) => a + hVues(s), 0);
+  const nv = series.reduce((a, s) => a + (s.vus || 0), 0), h = series.reduce((a, s) => a + hVues(s), 0) + filmsVus.reduce((a, f) => a + (Number(f.duree) || 0) / 60, 0);
   const theme = document.documentElement.dataset.theme;
   $("#ecran").innerHTML = `
     <div class="entete-ecran"><h1>Profil</h1></div>
     <div class="kpis">
       <div class="kpi"><div class="l">Séries</div><div class="v">${series.length}</div></div>
-      <div class="kpi"><div class="l">Ta note moyenne</div><div class="v">${notees.length ? fr1(moy) : "–"}</div></div>
+      <div class="kpi"><div class="l">Films</div><div class="v">${films.length}</div></div>
       <div class="kpi"><div class="l">Épisodes vus</div><div class="v">${nv.toLocaleString("fr-BE")}</div></div>
+      <div class="kpi"><div class="l">Films vus</div><div class="v">${filmsVus.length}</div></div>
+      <div class="kpi"><div class="l">Ta note moyenne</div><div class="v">${notees.length ? fr1(moy) : "–"}</div></div>
       <div class="kpi"><div class="l">Heures de visionnage</div><div class="v">${Math.round(h).toLocaleString("fr-BE")} h</div></div>
     </div>
     <button type="button" class="lien-ecran" onclick="location.hash='#stats'">Statistiques <span>›</span></button>
     <button type="button" class="lien-ecran" onclick="location.hash='#acteurs'">Acteurs de ta collection <span>${indexActeurs.size.toLocaleString("fr-BE")} ›</span></button>
-    <button type="button" class="lien-ecran" onclick="location.hash='#archives'">Séries archivées <span>${archives.length} ›</span></button>
+    <button type="button" class="lien-ecran" onclick="location.hash='#archives'">Archives <span>${archives.length} ›</span></button>
 
     <div class="bloc"><h2>Données TMDB</h2>
-      <p class="aide">Rafraîchit fiches, épisodes et casting de toutes tes séries. Se lance seule au plus une fois par jour, à l'ouverture.</p>
+      <p class="aide">Rafraîchit fiches, épisodes et casting de tes séries et de tes films. Se lance seule au plus une fois par jour, à l'ouverture.</p>
       <div class="etat-maj" id="etat-maj"></div>
       <div class="rangee"><button type="button" id="b-maj">Mettre à jour maintenant</button></div>
       ${meta.journal && meta.journal.lignes.length ? `<details style="margin-top:10px"><summary style="min-height:44px;display:flex;align-items:center;cursor:pointer">Journal de la dernière mise à jour (${meta.journal.lignes.length})</summary>
         <div class="journal">${meta.journal.lignes.map(l => `<div>${esc(l)}</div>`).join("")}</div></details>` : ""}</div>
 
     <div class="bloc"><h2>Sauvegarde et transfert</h2>
-      <p class="aide">Un fichier unique contient toutes tes données (séries, épisodes vus, archives). Il se recharge sur un autre téléphone ou un ordinateur avec « Importer ».
+      <p class="aide">Un fichier unique contient toutes tes données (séries, films, épisodes vus, archives). Il se recharge sur un autre téléphone ou un ordinateur avec « Importer ».
         ${meta.dernierExport ? `<br>Dernier export : ${new Date(meta.dernierExport).toLocaleString("fr-BE", {dateStyle: "medium", timeStyle: "short"})}.` : "<br>Aucun export pour l'instant."}</p>
       <div class="rangee"><button type="button" id="b-partager" class="primaire">Exporter et partager…</button>
         <button type="button" id="b-telecharger">Exporter dans Téléchargements</button>
@@ -773,10 +897,10 @@ function vueArchives() {
   $("#ecran").innerHTML = `<button type="button" class="retour" onclick="history.back()">‹ Profil</button>
     <div class="entete-ecran"><h1>Archives</h1><span class="compte">${archives.length}</span></div>
     ${archives.map(a => `<div class="resultat">${img(a.affiche, "w92", "")}
-      <div class="info"><div class="t">${esc(a.titre)}</div><div class="s">${esc(a.statut || "Sans statut")}${a.archive_le ? " · archivée le " + dateFr(a.archive_le) : ""}</div></div>
-      <button type="button" data-restaurer="${a.k}">Restaurer</button></div>`).join("") || `<div class="vide">Aucune série archivée.</div>`}`;
+      <div class="info"><div class="t">${esc(a.titre)}${estFilm(a) ? BADGE_FILM : ""}</div><div class="s">${esc(a.statut || "Sans statut")}${a.archive_le ? ` · archivé${estFilm(a) ? "" : "e"} le ` + dateFr(a.archive_le) : ""}</div></div>
+      <button type="button" data-restaurer="${a.k}">Restaurer</button></div>`).join("") || `<div class="vide">Aucune archive.</div>`}`;
   $("#ecran").querySelectorAll("[data-restaurer]").forEach(b => b.onclick = async () => {
-    await restaurerSerie(b.dataset.restaurer); toast("Série restaurée"); vueArchives();
+    await restaurer(b.dataset.restaurer); toast(b.dataset.restaurer.startsWith("film_") ? "Film restauré" : "Série restaurée"); vueArchives();
   });
 }
 
@@ -847,11 +971,11 @@ function vueStats() {
   const abSaisons = tauxAbandon(tranches.map(([l, f]) => [l, series.filter(f)]));
   const top = (p, k = 10) => p.slice(0, k);
   const pct = p => p.map(([l, c]) => [l, c, `${fr1(c / n * 100)} % · ${c}`]);
-  const acteurs = [...indexActeurs.entries()].map(([id, e]) => [e.nom, e.series.length, id]).filter(([, c]) => c > 1).sort((a, b) => b[1] - a[1]);
+  const acteurs = [...indexActeurs.entries()].map(([id, e]) => [e.nom, e.series.filter(x => x.k.startsWith("serie_")).length, id]).filter(([, c]) => c > 1).sort((a, b) => b[1] - a[1]);
   const longues = [...series].sort((a, b) => hVues(b) - hVues(a)).slice(0, 10);
   const decs = compter(s => s.annee ? Math.floor(s.annee / 10) * 10 + "s" : null).filter(([k]) => k !== "Non renseigné").sort((a, b) => a[0].localeCompare(b[0]));
   $("#ecran").innerHTML = `<button type="button" class="retour" onclick="history.back()">‹ Profil</button>
-    <div class="entete-ecran"><h1>Statistiques</h1></div>
+    <div class="entete-ecran"><h1>Statistiques</h1><span class="compte">Séries uniquement</span></div>
     <div class="carte progression"><div class="lib"><span>Progression globale</span><span><b>${vusT.toLocaleString("fr-BE")}</b> / ${tot.toLocaleString("fr-BE")} ép. · ${tot ? Math.round(vusT / tot * 100) : 0} %</span></div>
       <div class="piste"><div style="width:${tot ? vusT / tot * 100 : 0}%"></div></div></div>
     <h2 class="titre-section">Vue d'ensemble</h2>
@@ -891,6 +1015,7 @@ function vueStats() {
 // Fiche d'une série
 // ======================================================================
 function ouvrirFiche(s) {
+  if (estFilm(s)) return ouvrirFilm(s);
   if (derniereFicheK !== s.k) tousActeurs = false;
   derniereFicheK = s.k;
   ficheOuverte = s; acteurOuvert = null; episodeOuvert = null;
@@ -934,7 +1059,7 @@ function ouvrirFiche(s) {
       <div class="bloc"><div class="bloc-titre" id="titre-casting">Casting</div><div id="acteurs"></div></div>
     </div>
     <div class="pied-fiche"><button type="button" class="danger" id="archiver">Archiver cette série</button>
-      La série quitte ta liste et rejoint les archives (Profil › Séries archivées), avec tes données.</div>`;
+      La série quitte ta liste et rejoint les archives (Profil › Archives), avec tes données.</div>`;
   f.scrollTop = 0;
   $("#f-retour").onclick = () => history.length > 1 ? history.back() : (location.hash = "#liste");
   const syn = $("#synopsis");
@@ -947,7 +1072,7 @@ function ouvrirFiche(s) {
   $("#f-commentaire").onchange = () => enregistrerAvis();
   $("#archiver").onclick = async () => {
     if (!confirm(`Archiver « ${s.titre} » ?\n\nElle quitte ta liste et rejoint les archives, avec tes données. Tu pourras la restaurer.`)) return;
-    await archiverSerie(s); toast(`« ${s.titre} » archivée`); history.back();
+    await archiver(s); toast(`« ${s.titre} » archivée`); history.back();
   };
   $("#oui-termine").onclick = async () => { $("#invite").classList.remove("visible"); $("#f-statut").value = "Terminée"; await enregistrerAvis(); };
   $("#non-termine").onclick = () => $("#invite").classList.remove("visible");
@@ -957,16 +1082,18 @@ function ouvrirFiche(s) {
   majProgression(); dessinerEpisodes(true); dessinerActeurs();
 }
 
-async function enregistrerAvis() {
-  const s = ficheOuverte; if (!s) return;
+// Note saisie dans la fiche : nombre arrondi au dixième, null si vide, undefined (avec message) si elle est invalide.
+function lireNote() {
   const brut = $("#f-note").value.trim().replace(",", ".");
   $("#e-note").textContent = "";
-  let note = null;
-  if (brut !== "") {
-    note = Number(brut);
-    if (isNaN(note) || note < 0 || note > 10) { $("#e-note").textContent = "Une note entre 0 et 10."; return; }
-    note = Math.round(note * 10) / 10;
-  }
+  if (brut === "") return null;
+  const note = Number(brut);
+  if (isNaN(note) || note < 0 || note > 10) { $("#e-note").textContent = "Une note entre 0 et 10."; return undefined; }
+  return Math.round(note * 10) / 10;
+}
+async function enregistrerAvis() {
+  const s = ficheOuverte; if (!s) return;
+  const note = lireNote(); if (note === undefined) return;
   Object.assign(s, {statut: $("#f-statut").value || null, note, ambiance: $("#f-ambiance").value || null,
     theme: $("#f-theme").value || null, commentaire: $("#f-commentaire").value.trim() || null});
   try { await sauverSerie(s); toast("Enregistré"); $("#f-tete").className = `tete c${classeNote(s.note)}`; }
@@ -1056,7 +1183,9 @@ function dessinerActeurs() {
   const seuilPrincipal = Math.max(1, Math.ceil(tot / 2));
   const tries = [...liste].sort((x, y) => (Number(y.episodes) || 0) - (Number(x.episodes) || 0) || (x.ordre ?? 9999) - (y.ordre ?? 9999));
   const groupes = [["Personnages principaux", []], ["Récurrents", []], ["Invités", []]];
-  for (const a of tries) {
+  if (estFilm(s)) {   // pas d'épisodes : l'ordre du générique fait foi
+    groupes.splice(0, 3, ["Rôles principaux", tries.slice(0, 10)], ["Autres rôles", tries.slice(10)]);
+  } else for (const a of tries) {
     const n = Number(a.episodes) || 0;
     groupes[n >= seuilPrincipal ? 0 : n >= 3 ? 1 : 2][1].push(a);
   }
@@ -1070,11 +1199,88 @@ function dessinerActeurs() {
   };
   $("#titre-casting").textContent = `Casting · ${liste.length} acteurs`;
   box.innerHTML = groupes.filter(([, l]) => l.length).map(([titre, l]) => {
-    const replie = titre === "Invités" && !tousActeurs;
+    const replie = (titre === "Invités" || titre === "Autres rôles") && !tousActeurs;
     return `<div class="groupe-casting"><div class="sous-titre">${titre} (${l.length})</div>
-      ${replie ? `<button type="button" class="lien" id="voir-invites">Afficher les ${l.length} invités</button>` : l.map(ligne).join("")}</div>`;
+      ${replie ? `<button type="button" class="lien" id="voir-invites">Afficher les ${l.length} ${titre.toLowerCase()}</button>` : l.map(ligne).join("")}</div>`;
   }).join("");
   const b = $("#voir-invites"); if (b) b.onclick = () => { tousActeurs = true; dessinerActeurs(); };
+}
+
+// ======================================================================
+// Fiche d'un film (version 5)
+// ======================================================================
+// Suivi personnel : statut (« À voir » ou « Vu »), vu_le (AAAA-MM-JJ, null si inconnue) et note.
+function ouvrirFilm(f) {
+  if (derniereFicheK !== f.k) tousActeurs = false;
+  derniereFicheK = f.k;
+  ficheOuverte = f; acteurOuvert = null; episodeOuvert = null;
+  document.body.classList.add("fiche-ouverte");
+  const pays = String(f.pays || "").split(", ").filter(Boolean).map(nomRegion).join(", ");
+  const sousTitre = [f.original !== f.titre ? f.original : null, f.annee, pays].filter(Boolean).map(esc).join(" · ");
+  const chips = [`<span class="chip">Film</span>`, f.note_tmdb ? `<span class="chip"><span class="l">TMDB</span> ${virgule(f.note_tmdb)}</span>` : "",
+    f.duree ? `<span class="chip">${dureeFr(f.duree)}</span>` : "",
+    f.statut_tmdb && f.statut_tmdb !== "Sorti" ? `<span class="chip">${esc(f.statut_tmdb)}</span>` : ""].join("");
+  const meta = [(f.realisation || []).length ? "Réalisé par " + f.realisation.map(esc).join(", ") : "",
+    f.lien ? `<a href="${esc(f.lien)}" target="_blank" rel="noopener">Voir sur TMDB</a>` : ""].filter(Boolean).join(" · ");
+  const el = $("#fiche"); el.hidden = false;
+  el.innerHTML = `
+    <div class="bandeau" style="${f.fond ? `background-image:url('${esc(f.fond)}')` : ""}">
+      <div class="actions-haut"><button type="button" id="f-retour" aria-label="Retour"><svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg></button>${LOGO}</div></div>
+    <div class="tete c${classeNote(f.note)}" id="f-tete">${img(f.affiche, "w185", "")}
+      <div class="txt"><h1>${esc(f.titre)}</h1><div class="sous">${sousTitre}</div></div></div>
+    <div class="corps">
+      <div class="tags">${(f.genres || []).map(g => `<span class="tag">${esc(g)}</span>`).join("")}</div>
+      <div class="chips">${chips}</div>
+      ${f.synopsis ? `<p class="synopsis replie" id="synopsis">${esc(f.synopsis)}</p><button type="button" class="lien" id="lire-suite" hidden>Lire la suite</button>` : ""}
+      <div class="meta">${meta}</div>
+      <div class="bloc"><div class="bloc-titre">Mon suivi</div><div id="suivi-film"></div>
+        <div class="sous-titre">Chaque modification est enregistrée automatiquement.</div></div>
+      <div class="bloc"><div class="bloc-titre" id="titre-casting">Casting</div><div id="acteurs"></div></div>
+    </div>
+    <div class="pied-fiche"><button type="button" class="danger" id="archiver">Archiver ce film</button>
+      Le film quitte ta liste et rejoint les archives (Profil › Archives), avec tes données.</div>`;
+  el.scrollTop = 0;
+  $("#f-retour").onclick = () => history.length > 1 ? history.back() : (location.hash = "#liste");
+  const syn = $("#synopsis");
+  if (syn && syn.scrollHeight > syn.clientHeight + 2) {
+    const b = $("#lire-suite"); b.hidden = false;
+    b.onclick = () => { const r = syn.classList.toggle("replie"); b.textContent = r ? "Lire la suite" : "Réduire"; };
+  }
+  $("#archiver").onclick = async () => {
+    if (!confirm(`Archiver « ${f.titre} » ?\n\nIl quitte ta liste et rejoint les archives, avec tes données. Tu pourras le restaurer.`)) return;
+    await archiver(f); toast(`« ${f.titre} » archivé`); history.back();
+  };
+  dessinerSuiviFilm(f); dessinerActeurs();
+}
+function dessinerSuiviFilm(f) {
+  const vu = f.statut === "Vu", dispo = sorti(f);
+  $("#suivi-film").innerHTML = `
+    ${vu ? "" : `<div class="prochain suivi"><div class="txt">${dispo ? `<b>Pas encore vu</b><div class="d">Un appui le marque vu aujourd'hui</div>`
+      : `<b>Pas encore sorti</b><div class="d">${f.sortie ? `Sortie${f.sortie_be ? " en Belgique" : ""} le ${dateFr(f.sortie)}` : "Date de sortie inconnue"}</div>`}</div>
+      ${dispo ? `<button type="button" class="coche" id="film-vu" aria-label="Marquer comme vu">${SVG_COCHE}</button>` : ""}</div>`}
+    <div class="grille2">
+      <label>Statut<select id="f-statut">${["À voir", "Vu"].map(x => `<option${x === f.statut ? " selected" : ""}>${x}</option>`).join("")}</select></label>
+      <label>Note (sur 10)<input type="text" id="f-note" inputmode="decimal" value="${f.note == null ? "" : esc(virgule(f.note))}"><div class="err-champ" id="e-note"></div></label>
+      ${vu ? `<label class="large">Vu le<input type="date" id="f-vu-le" max="${aujourdhui()}" value="${esc(f.vu_le || "")}"><div class="err-champ" id="e-vu-le"></div></label>` : ""}
+    </div>`;
+  const enregistrer = async champs => {
+    try {
+      await modifierFilm(f, champs); toast("Enregistré");
+      if (ficheOuverte !== f) return;
+      $("#f-tete").className = `tete c${classeNote(f.note)}`;
+      if ("statut" in champs) dessinerSuiviFilm(f);
+    } catch (e) { toast("Échec de l'enregistrement : " + e.message, true); }
+  };
+  const marquer = v => enregistrer(v ? {statut: "Vu", vu_le: aujourdhui()} : {statut: "À voir", vu_le: null});
+  $("#f-statut").onchange = e => marquer(e.target.value === "Vu");
+  $("#f-note").onchange = () => { const note = lireNote(); if (note !== undefined) enregistrer({note}); };
+  const c = $("#film-vu"); if (c) c.onclick = () => marquer(true);
+  const d = $("#f-vu-le");
+  if (d) d.onchange = () => {
+    const futur = d.value > aujourdhui();
+    $("#e-vu-le").textContent = futur ? "Cette date est dans le futur." : "";
+    if (!futur) enregistrer({vu_le: d.value || null});
+  };
 }
 
 // ======================================================================
@@ -1101,7 +1307,7 @@ async function chargerFicheActeur(id) {
 }
 const ficheActeurPerimee = f => !f || !f.maj || (Date.now() - new Date(f.maj + "T12:00:00").getTime()) > DELAI_ACTEUR_J * 864e5;
 
-// Rôles de l'acteur dans les séries de la collection : casting local (hors connexion), complété par ses crédits TV TMDB.
+// Rôles de l'acteur dans les séries et films de la collection : casting local (hors connexion), complété par ses crédits TV TMDB.
 function rolesDansCollection(id) {
   const m = parCle(), roles = new Map();
   const e = indexActeurs.get(id);
@@ -1167,12 +1373,12 @@ function dessinerActeur(id, erreur) {
     <div class="corps">
       ${bio}
       <div class="meta"><a href="https://www.themoviedb.org/person/${id}?language=fr" target="_blank" rel="noopener">Voir sur TMDB</a>${fiche && fiche.imdb ? ` · <a href="https://www.imdb.com/name/${esc(fiche.imdb)}/" target="_blank" rel="noopener">IMDb</a>` : ""}</div>
-      <div class="bloc"><div class="bloc-titre">Dans ta collection · ${roles.length} série${roles.length > 1 ? "s" : ""}</div>
+      <div class="bloc"><div class="bloc-titre">Dans ta collection · ${pluriel(roles.length, "titre")}</div>
         ${roles.map(r => `<a class="role-serie" href="#fiche/${r.k}">${img(r.s.affiche, "w92", "")}
-          <div class="qui"><div class="t">${esc(r.s.titre)}${r.s.annee ? ` <span class="an">${r.s.annee}</span>` : ""}</div>
+          <div class="qui"><div class="t">${esc(r.s.titre)}${r.s.annee ? ` <span class="an">${r.s.annee}</span>` : ""}${estFilm(r.s) ? BADGE_FILM : ""}</div>
             <div class="role">${r.role ? esc(r.role) : "Rôle non précisé"}${r.episodes ? ` · ${r.episodes} ép.` : ""}</div></div>${pastille(r.s.note)}</a>`).join("")
-          || `<div class="sous-titre">Aucune série de ta collection pour l'instant.</div>`}
-        ${fiche ? `<div class="note-bas">Rôles issus du casting de tes séries et de la filmographie TMDB (mise à jour le ${dateFr(fiche.maj)}).</div>` : ""}</div>
+          || `<div class="sous-titre">Aucun titre de ta collection pour l'instant.</div>`}
+        ${fiche ? `<div class="note-bas">Rôles issus du casting de tes séries et films, et de la filmographie TMDB (mise à jour le ${dateFr(fiche.maj)}).</div>` : ""}</div>
     </div>`;
   $("#f-retour").onclick = () => history.length > 1 ? history.back() : (location.hash = "#acteurs");
   const syn = $("#synopsis");
@@ -1192,10 +1398,10 @@ function vueActeurs() {
     <label class="cache" for="q-acteur">Rechercher un acteur</label>
     <input type="search" id="q-acteur" placeholder="Rechercher un acteur" autocomplete="off" value="${esc(rechercheActeur)}">
     <div class="filtres">
-      <button type="button" class="filtre${triActeurs === "series" ? " actif" : ""}" data-tri="series" aria-pressed="${triActeurs === "series"}">Par nombre de séries</button>
+      <button type="button" class="filtre${triActeurs === "series" ? " actif" : ""}" data-tri="series" aria-pressed="${triActeurs === "series"}">Par nombre de titres</button>
       <button type="button" class="filtre${triActeurs === "nom" ? " actif" : ""}" data-tri="nom" aria-pressed="${triActeurs === "nom"}">Par nom</button>
     </div>
-    <label class="option-ligne"><input type="checkbox" id="plusieurs"${plusieursSeules ? " checked" : ""}> Seulement les acteurs présents dans plusieurs séries</label>
+    <label class="option-ligne"><input type="checkbox" id="plusieurs"${plusieursSeules ? " checked" : ""}> Seulement les acteurs présents dans plusieurs titres</label>
     <div id="liste-acteurs"></div>`;
   $("#q-acteur").oninput = e => { rechercheActeur = e.target.value; limiteActeurs = 100; dessinerListeActeurs(); };
   $("#plusieurs").onchange = e => { plusieursSeules = e.target.checked; limiteActeurs = 100; dessinerListeActeurs(); };
@@ -1365,7 +1571,7 @@ $("#fichier-import").addEventListener("change", async e => {
   if (!f) return;
   try {
     const n = await importer(await f.text());
-    if (n !== false) { toast(`${n} séries importées`); location.hash = "#regarder"; router(); majAutoSiNecessaire(); }
+    if (n !== false) { toast(`Importé : ${n}`); location.hash = "#regarder"; router(); majAutoSiNecessaire(); }
   } catch (err) { toast(err.message, true); }
 });
 window.addEventListener("hashchange", router);
