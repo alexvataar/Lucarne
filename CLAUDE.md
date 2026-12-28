@@ -32,7 +32,7 @@ L'interface, les commentaires du code et les messages sont en français.
 | `app.js` | Toute la logique, sans dépendance ni étape de compilation |
 | `sw.js` | Service worker : cache de l'application (hors connexion), cache des images TMDB, mise à jour sur demande |
 | `manifest.webmanifest`, `icons/` | Installation Android. Logo 4.0 « L plein » : L noir dessiné (pas de police) sur fond jaune `#F5C400` (`icons/logo.svg`, aussi affiché dans l'app via `LOGO`) |
-| `fonts/` | Manrope (variable, licence OFL : `OFL-Manrope.txt`) |
+| `fonts/` | Manrope (variable, licence OFL : `OFL-Manrope.txt`). `Manrope-E.ttf` : extrait qui dessine « É » comme « E » dans les textes en capitales (`--police-capitales`, voir `DESIGN.md` § 4) |
 
 ## Architecture de `app.js`
 
