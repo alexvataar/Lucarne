@@ -6,6 +6,7 @@ une exception se décide avec Christian et s'inscrit ici avant d'être codée.
 
 Précisée le 28 décembre 2026 (version 4.0.2) : toast d'erreur, jaune sur fond clair, cases à cocher, pastilles de note.
 Complétée le 28 décembre 2026 (version 4.1.1) : « É » affiché « E » dans les textes en capitales.
+Complétée le 28 décembre 2026 (version 5.0.0) : badge « Film », filtres et fiche des films.
 
 Source des valeurs : `app.css` et `icons/` de la version 4.0.0, corrigés par la 4.0.2. En cas d'écart entre ce document et le code,
 le code est corrigé, pas la charte (sauf décision contraire de Christian).
@@ -228,6 +229,13 @@ deux boutons secondaires « Exporter » et « Plus tard ». Jamais de jaune : l'
 (noir en clair dans les listes) ; vert `--ok` quand la série est terminée.
 
 **Badges** : pilule jaune, texte noir 800 en capitales.
+
+**Badge « Film »** : même forme que les autres badges, mais en `--inv-bg` / `--inv-txt` (blanc en sombre, noir en clair), jamais en jaune :
+il indique une nature, pas une nouveauté, et le jaune doit rester rare. Sur une affiche de « Ma liste », il se colle en haut à gauche,
+à angles droits, comme « Nouveau » ; ailleurs (résultats, agenda, archives, acteurs), c'est une pilule après le titre.
+
+**Films** : ils se mêlent aux séries dans « Ma liste » ; un film vu a sa barre remplie, comme une série terminée. Dans « À regarder »,
+ils ont leur section et la même coche que les épisodes. La date de visionnage est un champ ordinaire (sélecteur natif d'Android).
 
 **Genres** : étiquettes `--inv-bg` / `--inv-txt`, angles droits. **Puces d'information** (note TMDB, saisons…) : pilules à contour `--border-strong`.
 
