@@ -58,7 +58,9 @@ L'interface, les commentaires du code et les messages sont en français.
   Le résumé anglais (`resume_langue: "en"`) sert quand TMDB n'a pas de résumé français.
 - **`commentaires_episodes`** (v3, même clé) : `{texte, maj}`, commentaire personnel de Christian sur un épisode.
   Donnée personnelle : jamais écrasée par TMDB, toujours exportée. Clé supprimée quand le commentaire est vidé.
-- **`meta`** : `reglages` (`cle` TMDB, `theme`), `listes` (statuts, ambiances, thèmes), `schema`, `derniereMaj`, `journal`, `dernierExport`.
+- **`meta`** : `reglages` (`cle` TMDB, `theme`), `listes` (statuts, ambiances, thèmes), `schema`, `derniereMaj`, `journal`, `dernierExport`,
+  `rappelReporte` (date du dernier « Plus tard »). Rappel d'export dans « À regarder » au-delà de 30 jours, report de 7 jours (`texteRappelExport`) ;
+  un import reprend la date du fichier (`exporte_le`) comme `dernierExport`.
 - **Navigation** par `location.hash` (le bouton retour d'Android fonctionne) : `#regarder`, `#liste`, `#ajouter`, `#profil`,
   `#stats`, `#archives`, `#acteurs` (liste), `#fiche/<k>`, `#acteur/<id>`, `#episode/<k>/<saison>/<épisode>` (dans le même conteneur `#fiche` ;
   précédent/suivant d'un épisode remplace l'entrée d'historique).
@@ -66,7 +68,8 @@ L'interface, les commentaires du code et les messages sont en français.
   `ajouterSerie`, `mettreAJour` (4 requêtes en parallèle, automatique au plus une fois par 24 h).
 - **Export/import** : JSON `{format: "lucarne", version: <SCHEMA>, series, archives, episodes, vus, casting, acteurs, details_episodes, commentaires_episodes, listes}`.
   Les exports version 1 et 2 sont convertis par `migrerExport` (`acteurs`, `details_episodes` et `commentaires_episodes` vides).
-  La clé TMDB n'est jamais exportée.
+  La clé TMDB n'est jamais exportée. Le partage envoie un `.txt` (Chrome Android refuse le `.json`), le téléchargement un `.json` ; contenu identique.
+  Si le partage échoue, le fichier va dans Téléchargements et l'application le dit.
 
 ## Schéma : changer la structure des données
 

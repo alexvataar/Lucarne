@@ -4,13 +4,15 @@
    Portage de Lucarne PC (interface.py, episodes.py, ajout_series.py, mise_a_jour_tmdb.py). */
 "use strict";
 
-const VERSION = "4.0.2";          // à changer en même temps que dans sw.js
+const VERSION = "4.1.0";          // à changer en même temps que dans sw.js
 const LOGO = `<img class="logo-mini" src="icons/logo.svg" alt="Lucarne" width="26" height="26">`;
 const SCHEMA = 3;                 // version de la structure des données (2 : fiches acteurs ; 3 : détails et commentaires des épisodes)
 const API = "https://api.themoviedb.org/3";
 const IMG = "https://image.tmdb.org/t/p/";
 const LANGUE = "fr-FR";
 const DELAI_MAJ_H = 24;           // mise à jour TMDB automatique au plus une fois par jour
+const DELAI_EXPORT_J = 30;        // rappel d'export au-delà de 30 jours
+const REPORT_RAPPEL_J = 7;        // « Plus tard » masque le rappel pendant 7 jours
 const DELAI_ACTEUR_J = 90;        // une fiche acteur est rafraîchie au-delà de 90 jours
 
 const STATUTS_TMDB = { "Returning Series": "En cours de diffusion", "Ended": "Terminée", "Canceled": "Annulée",
@@ -386,18 +388,44 @@ function construireExport() {
     series: series.map(({vus: _v, ...s}) => s), archives, episodes, vus, casting, acteurs: fichesActeurs, details_episodes: detailsEpisodes, commentaires_episodes: commentairesEpisodes, listes: meta.listes || listes()};
 }
 async function exporter(partager) {
-  const nom = `lucarne-sauvegarde-${new Date().toLocaleString("sv-SE").slice(0, 16).replace(/[-: ]/g, "").replace(/^(\d{8})/, "$1-")}.json`;
-  const fichier = new File([JSON.stringify(construireExport())], nom, {type: "application/json"});
-  if (partager && navigator.canShare && navigator.canShare({files: [fichier]})) {
-    try { await navigator.share({files: [fichier], title: "Sauvegarde Lucarne"}); }
-    catch (e) { if (e.name !== "AbortError") toast("Partage impossible : " + e.message, true); return false; }
-  } else {
-    const a = Object.assign(document.createElement("a"), {href: URL.createObjectURL(fichier), download: nom});
+  const nom = `lucarne-sauvegarde-${new Date().toLocaleString("sv-SE").slice(0, 16).replace(/[-: ]/g, "").replace(/^(\d{8})/, "$1-")}`;
+  const contenu = JSON.stringify(construireExport());
+  let echec = "";
+  if (partager) {
+    // Partagé en .txt : Chrome Android refuse de partager un fichier .json (« Permission denied »). Le contenu est le même.
+    const fichier = new File([contenu], nom + ".txt", {type: "text/plain"});
+    try {
+      if (!navigator.canShare || !navigator.canShare({files: [fichier]})) throw new Error("non pris en charge par ce navigateur");
+      await navigator.share({files: [fichier], title: "Sauvegarde Lucarne"});
+    } catch (e) {
+      if (e.name === "AbortError") return false;   // partage annulé par l'utilisateur
+      echec = e.message || e.name;
+    }
+  }
+  if (!partager || echec) {
+    const a = Object.assign(document.createElement("a"), {href: URL.createObjectURL(new Blob([contenu], {type: "application/json"})), download: nom + ".json"});
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   }
-  await ecrire("meta", "dernierExport", new Date().toISOString()); meta.dernierExport = new Date().toISOString();
+  const date = new Date().toISOString();
+  await ecrire("meta", "dernierExport", date); meta.dernierExport = date;
+  if (echec) toast(`Partage impossible (${echec}). Fichier enregistré dans Téléchargements.`, true);
   return true;
+}
+// Bouton neutralisé pendant le partage : un second appui ferait échouer le premier.
+async function partagerExport(bouton) {
+  bouton.disabled = true;
+  try { return await exporter(true); }
+  catch (e) { toast("Export impossible : " + e.message, true); return false; }
+  finally { bouton.disabled = false; }
+}
+// Texte du rappel d'export, ou "" s'il n'y a pas lieu de le montrer.
+function texteRappelExport() {
+  const jours = iso => Math.floor((Date.now() - new Date(iso).getTime()) / 864e5);
+  if (meta.rappelReporte && jours(meta.rappelReporte) < REPORT_RAPPEL_J) return "";
+  if (!meta.dernierExport) return "Tu n'as encore jamais exporté tes données.";
+  const j = jours(meta.dernierExport);
+  return j > DELAI_EXPORT_J ? `Ton dernier export date de ${j} jours.` : "";
 }
 async function importer(texte) {
   let d;
@@ -420,6 +448,10 @@ async function importer(texte) {
     for (const [k, v] of Object.entries(d.casting || {})) t.objectStore("casting").put(v, k);
     if (d.listes) t.objectStore("meta").put(d.listes, "listes");
     t.objectStore("meta").put(SCHEMA, "schema");
+    // Le fichier importé est la dernière sauvegarde connue : le rappel d'export compte à partir de sa date.
+    const age = Date.now() - new Date(d.exporte_le).getTime();
+    t.objectStore("meta").put(age >= 0 ? d.exporte_le : new Date().toISOString(), "dernierExport");
+    t.objectStore("meta").delete("rappelReporte");
   });
   await chargerTout();
   demanderStockagePersistant();
@@ -536,8 +568,11 @@ function vueRegarder() {
     if (!groupes.has(g)) groupes.set(g, []);
     groupes.get(g).push(it);
   }
-  const annonces = cal.annonces.filter(garde);
+  const annonces = cal.annonces.filter(garde), rappel = texteRappelExport();
+  // Le rappel se place avant l'en-tête : le style de la première série dépend de « .entete-ecran + .carte-ep ».
   $("#ecran").innerHTML = `
+    ${rappel ? `<div class="bloc rappel-export"><p class="aide">${rappel}</p>
+      <div class="rangee"><button type="button" id="b-rappel-exporter">Exporter</button><button type="button" id="b-rappel-plus-tard">Plus tard</button></div></div>` : ""}
     <div class="entete-ecran"><h1>À regarder</h1><span class="compte">${enCours.length} série${enCours.length > 1 ? "s" : ""} en cours</span></div>
     ${cartes(enCours) || `<div class="vide">Aucune série « En cours » avec un épisode à regarder.</div>`}
     ${aJour.length ? `<div class="sous-titre">À jour, en attente de nouveaux épisodes : ${aJour.map(s => esc(s.titre)).join(", ")}.</div>` : ""}
@@ -549,6 +584,13 @@ function vueRegarder() {
     ${annonces.length ? `<h3 class="sous-titre">Saisons annoncées, épisodes pas encore connus</h3>${annonces.map(a => { const s = m.get(a.k);
       return `<div class="agenda-ligne" data-k="${a.k}"><span class="date">${a.date ? dateCourte(a.date) : "Date inconnue"}</span>${img(s.affiche, "w92", "")}
         <div><div class="ser">${esc(s.titre)}</div><div class="epi">${esc(a.nom)}</div></div>${pastille(s.note)}</div>`; }).join("")}` : ""}`;
+  if (rappel) {
+    $("#b-rappel-exporter").onclick = async e => { if (await partagerExport(e.currentTarget)) { const b = $(".rappel-export"); if (b) b.remove(); } };
+    $("#b-rappel-plus-tard").onclick = async () => {
+      meta.rappelReporte = new Date().toISOString(); await ecrire("meta", "rappelReporte", meta.rappelReporte);
+      const b = $(".rappel-export"); if (b) b.remove();
+    };
+  }
   $("#inclure-abandon").onchange = e => { inclureAbandon = e.target.checked; vueRegarder(); };
   $("#ecran").querySelectorAll("button[data-vu]").forEach(b => b.onclick = async () => {
     const [k, c] = b.dataset.vu.split("|"); const s = series.find(x => x.k === k);
@@ -702,7 +744,7 @@ function vueProfil() {
       <div class="rangee"><button type="button" id="b-verif">Rechercher une mise à jour</button></div></div>`;
   rafraichirMaj();
   $("#b-maj").onclick = () => { if (!(meta.reglages || {}).cle) return toast("Saisis d'abord ta clé TMDB.", true); mettreAJour(); };
-  $("#b-partager").onclick = () => exporter(true);
+  $("#b-partager").onclick = e => partagerExport(e.currentTarget);
   $("#b-telecharger").onclick = async () => { if (await exporter(false)) toast("Fichier enregistré dans Téléchargements"); };
   $("#b-importer").onclick = () => $("#fichier-import").click();
   $("#b-theme").onclick = async () => {

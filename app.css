@@ -175,6 +175,8 @@ body.fiche-ouverte #toast { bottom: calc(var(--bas) + 24px); }
 .kpi .l { font-size: 12px; font-weight: 600; color: var(--text-2); } .kpi .v { font-size: 26px; font-weight: 800; line-height: 1.1; }
 .bloc { background: var(--surface-2); padding: 16px; margin-bottom: 12px; }
 .bloc h2 { font-size: 17px; margin: 0 0 6px; font-weight: 800; line-height: 1; text-transform: uppercase; }
+.rappel-export { margin-top: 12px; }
+.bloc.rappel-export .aide { color: var(--text); }
 .bloc .aide { font-size: 13px; color: var(--text-2); margin: 0 0 10px; }
 .bloc .rangee { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .bloc .rangee button { flex: 1 1 auto; }
