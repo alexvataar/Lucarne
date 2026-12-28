@@ -4,7 +4,7 @@
    Portage de Lucarne PC (interface.py, episodes.py, ajout_series.py, mise_a_jour_tmdb.py). */
 "use strict";
 
-const VERSION = "4.0.0";          // à changer en même temps que dans sw.js
+const VERSION = "4.0.1";          // à changer en même temps que dans sw.js
 const LOGO = `<img class="logo-mini" src="icons/logo.svg" alt="Lucarne" width="26" height="26">`;
 const SCHEMA = 3;                 // version de la structure des données (2 : fiches acteurs ; 3 : détails et commentaires des épisodes)
 const API = "https://api.themoviedb.org/3";

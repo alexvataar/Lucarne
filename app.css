@@ -46,7 +46,7 @@ button.primaire { background: var(--btn); color: var(--btn-txt); border-color: v
 button.primaire:active { background: var(--btn-h); }
 button.primaire:disabled { background: var(--btn-dis); border-color: var(--btn-dis); color: var(--text-3); }
 button.danger { color: var(--danger); border-color: var(--danger); background: transparent; }
-button.lien { background: none; border: 0; color: var(--accent); padding: 0; min-height: 36px; text-decoration: underline; }
+button.lien { background: none; border: 0; color: var(--accent); padding: 0; min-height: 44px; text-decoration: underline; }
 input[type=search], input[type=text], input[type=password], select, textarea {
   width: 100%; font: inherit; color: inherit; min-height: 48px; padding: 8px 2px;
   border: 0; border-bottom: 1px solid var(--trait); border-radius: 0; background: transparent; }
@@ -141,7 +141,7 @@ body.fiche-ouverte #toast { bottom: calc(var(--bas) + 24px); }
 /* ---------- Ma liste ---------- */
 .filtres { display: flex; gap: 8px; overflow-x: auto; padding: 14px 2px 14px; margin: 0 -16px; padding-left: 16px; padding-right: 16px; scrollbar-width: none; }
 .filtres::-webkit-scrollbar { display: none; }
-.filtre { flex-shrink: 0; min-height: 38px; border-radius: var(--pilule); padding: 0 16px; font-size: 13px; font-weight: 600; color: var(--text); background: transparent; border: 1px solid var(--trait); }
+.filtre { flex-shrink: 0; min-height: 44px; border-radius: var(--pilule); padding: 0 16px; font-size: 13px; font-weight: 600; color: var(--text); background: transparent; border: 1px solid var(--trait); }
 .filtre .n { color: var(--text-3); margin-left: 5px; }
 .filtre.actif { background: var(--inv-bg); color: var(--inv-txt); border-color: var(--inv-bg); }
 .filtre.actif .n { color: var(--inv-txt); opacity: .7; }
@@ -152,7 +152,7 @@ body.fiche-ouverte #toast { bottom: calc(var(--bas) + 24px); }
 .tuile .cadre .ini { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 800; color: var(--text-2); font-size: 13px; text-align: center; padding: 8px; text-transform: uppercase; }
 .tuile .cadre .barre { position: absolute; left: 0; right: 0; bottom: 0; margin: 0; background: rgba(0,0,0,.55); }
 .tuile .cadre .barre > div { background: var(--jaune); }
-.tuile .cadre .nv { position: absolute; top: 0; left: 0; background: var(--jaune); color: #000000; font-size: 10.5px; font-weight: 800; padding: 2px 6px; }
+.tuile .cadre .nv { position: absolute; top: 0; left: 0; background: var(--jaune); color: #000000; font-size: 10.5px; font-weight: 800; padding: 2px 6px; text-transform: uppercase; letter-spacing: .3px; }
 .tuile .t { font-size: 12.5px; font-weight: 700; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .legende { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11.5px; color: var(--text-2); margin: 20px 0 0; }
 .legende span { display: inline-flex; align-items: center; gap: 4px; }
@@ -186,7 +186,7 @@ body.fiche-ouverte #toast { bottom: calc(var(--bas) + 24px); }
 .mini-piste > div { height: 4px; background: var(--jaune); }
 .retour { display: inline-flex; align-items: center; gap: 4px; background: none; border: 0; color: var(--text); padding: 0 4px; min-height: 44px; font-weight: 800; }
 .carte { background: var(--surface-2); padding: 16px; margin-bottom: 12px; }
-.carte h3 { margin: 0 0 12px; font-size: 15px; font-weight: 800; color: var(--text); text-transform: uppercase; line-height: 1; }
+.carte h3 { margin: 0 0 12px; font-size: 17px; font-weight: 800; color: var(--text); text-transform: uppercase; line-height: 1; }
 .carte .note-bas { font-size: 12px; color: var(--text-3); margin-top: 8px; }
 .hbar { display: grid; grid-template-columns: 108px minmax(40px, 1fr) 86px; align-items: center; gap: 8px; margin: 7px 0; font-size: 13px; }
 .hbar .lab { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
