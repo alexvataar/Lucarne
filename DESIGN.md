@@ -5,6 +5,7 @@ Elle fige le design adopté en version 4.0.0 (13 décembre 2026). Toute évoluti
 une exception se décide avec Christian et s'inscrit ici avant d'être codée.
 
 Précisée le 28 décembre 2026 (version 4.0.2) : toast d'erreur, jaune sur fond clair, cases à cocher, pastilles de note.
+Complétée le 28 décembre 2026 (version 4.1.1) : « É » affiché « E » dans les textes en capitales.
 
 Source des valeurs : `app.css` et `icons/` de la version 4.0.0, corrigés par la 4.0.2. En cas d'écart entre ce document et le code,
 le code est corrigé, pas la charte (sauf décision contraire de Christian).
@@ -158,6 +159,12 @@ Jamais chargée depuis Internet : l'application doit fonctionner hors connexion.
 | Badge | 10,5 px | 800 | | Capitales |
 
 Règles : chiffres tabulaires pour les compteurs et statistiques ; pas de graisse 500 ; pas d'italique ; pas de seconde police.
+
+**« É » en capitales** : dans tout texte affiché en capitales, « É » s'affiche « E » (« Épisodes » donne « EPISODES »).
+Seul le « É » est concerné : « À », « È », « Ê », « Ç »… gardent leur accent. Hors capitales, rien ne change (« Épisodes vus »).
+C'est un choix d'affichage : les textes, les données, la recherche et l'export gardent leurs accents.
+Le moyen est `fonts/Manrope-E.ttf`, extrait de Manrope dont le seul caractère, « É », a le dessin du « E ».
+Tout nouveau style en `text-transform: uppercase` doit donc aussi porter `font-family: var(--police-capitales)`.
 
 ---
 

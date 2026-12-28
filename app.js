@@ -4,7 +4,7 @@
    Portage de Lucarne PC (interface.py, episodes.py, ajout_series.py, mise_a_jour_tmdb.py). */
 "use strict";
 
-const VERSION = "4.1.0";          // à changer en même temps que dans sw.js
+const VERSION = "4.1.1";          // à changer en même temps que dans sw.js
 const LOGO = `<img class="logo-mini" src="icons/logo.svg" alt="Lucarne" width="26" height="26">`;
 const SCHEMA = 3;                 // version de la structure des données (2 : fiches acteurs ; 3 : détails et commentaires des épisodes)
 const API = "https://api.themoviedb.org/3";
@@ -36,7 +36,7 @@ const aujourdhui = () => new Date().toLocaleDateString("sv-SE");   // AAAA-MM-JJ
 const SE = (s, e) => `S${String(s).padStart(2, "0")}E${String(e).padStart(2, "0")}`;
 const dateFr = d => d ? new Date(d + "T12:00:00").toLocaleDateString("fr-BE", {day: "numeric", month: "short", year: "numeric"}) : "";
 const dateCourte = d => d ? new Date(d + "T12:00:00").toLocaleDateString("fr-BE", {weekday: "short", day: "numeric", month: "short"}) : "";
-const initiales = n => String(n || "?").split(/\s+/).map(x => x[0]).slice(0, 2).join("").toUpperCase();
+const initiales = n => String(n || "?").split(/\s+/).map(x => x[0]).slice(0, 2).join("").toUpperCase().replace(/É/g, "E");   // « É » → « E » en capitales (DESIGN.md)
 const image = (url, taille) => url ? String(url).replace(/\/t\/p\/[a-z0-9]+\//, `/t/p/${taille}/`) : "";
 const SVG_BULLE = `<svg class="bulle" viewBox="0 0 24 24" role="img" aria-label="commenté"><path d="M4 5h16v11H9l-5 4z"/></svg>`;
 const SVG_COCHE = `<svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`;

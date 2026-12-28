@@ -1,13 +1,13 @@
 /* Lucarne – service worker
    Garde l'application disponible hors connexion et gère les mises à jour.
    À chaque nouvelle version : changer VERSION (ici ET dans app.js). */
-const VERSION = "4.1.0";
+const VERSION = "4.1.1";
 const CACHE_APP = "lucarne-app-" + VERSION;
 const CACHE_IMAGES = "lucarne-images";
 const FICHIERS = [
   "./", "index.html", "app.css", "app.js", "manifest.webmanifest",
   "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png", "icons/icone.svg", "icons/logo.svg",
-  "fonts/Manrope.ttf",
+  "fonts/Manrope.ttf", "fonts/Manrope-E.ttf",
 ];
 
 self.addEventListener("install", e => {
