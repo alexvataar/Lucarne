@@ -4,7 +4,9 @@ Charte graphique de l'application Lucarne (suivi personnel de séries, PWA Andro
 Elle fige le design adopté en version 4.0.0 (13 décembre 2026). Toute évolution visuelle doit la respecter ;
 une exception se décide avec Christian et s'inscrit ici avant d'être codée.
 
-Source des valeurs : `app.css` et `icons/` de la version 4.0.0. En cas d'écart entre ce document et le code,
+Précisée le 28 décembre 2026 (version 4.0.2) : toast d'erreur, jaune sur fond clair, cases à cocher, pastilles de note.
+
+Source des valeurs : `app.css` et `icons/` de la version 4.0.0, corrigés par la 4.0.2. En cas d'écart entre ce document et le code,
 le code est corrigé, pas la charte (sauf décision contraire de Christian).
 
 Origine : style « catalogue » inspiré de la charte Renault du dépôt awesome-design-md (licence MIT).
@@ -58,7 +60,11 @@ Deux thèmes, mêmes rôles. Le thème **sombre** est celui par défaut ; le **c
 | Texte sur jaune | `#000000` | Toujours noir, jamais blanc |
 
 Le jaune n'est **jamais** utilisé comme couleur de texte sur fond blanc (contraste insuffisant).
-En thème clair, les liens, la progression textuelle et l'accent (`--accent`) sont noirs ; en thème sombre, `--accent` est jaune.
+En thème clair, les liens, le soulignement des noms d'acteurs, la progression textuelle et l'accent (`--accent`) sont noirs ;
+en thème sombre, `--accent` est jaune.
+
+Barres de Statistiques (hors notes) : `--graph-1` et `--graph-2` sont noirs en clair ; en sombre, `--graph-1` est jaune
+et `--graph-2` gris `#9A9A9A`.
 
 ### 3.2 Thème sombre
 
@@ -115,6 +121,17 @@ le liseré des affiches et les barres de statistiques. Ce sont les seules couleu
 | n3 | `#D9C27A` | `#CFAE45` |
 | n4 | `#A8C98A` | `#8DB561` |
 | n5 | `#7CCBA6` | `#4FA982` |
+
+Fond et texte des pastilles de note :
+
+| Classe | Fond sombre | Texte sombre | Fond clair | Texte clair |
+|---|---|---|---|---|
+| n0 | `#1C1C1C` | `#CCCCCC` | `#F2F2F2` | `#333333` |
+| n1 | `#2E2229` | `#E08C8C` | `#F7EAEA` | `#9F3A3A` |
+| n2 | `#2F2620` | `#E2A47A` | `#F8EEE5` | `#9A5524` |
+| n3 | `#2F2B1F` | `#D9C27A` | `#F6F1E1` | `#7A6214` |
+| n4 | `#242C22` | `#A8C98A` | `#EEF4E8` | `#4F6B2E` |
+| n5 | `#1D2D29` | `#7CCBA6` | `#E5F2EC` | `#2F6B53` |
 
 Couleurs système (`theme-color`, manifeste) : `#0B0B0B` en sombre, `#FFFFFF` en clair.
 
@@ -183,6 +200,10 @@ Seule exception : le dégradé du bandeau de fiche vers le fond, pour lisibilit�
 **Coche d'épisode** : cercle 48 px, contour 2 px `--accent` ; cochée = disque jaune, coche noire.
 Sur un bandeau, contour et coche jaunes.
 
+**Cases à cocher** : cases carrées natives d'Android, teintées en jaune (`accent-color`), coins légèrement arrondis par le système.
+Exception admise à la coche ronde et aux angles droits : épisodes dans les saisons d'une fiche (22 px) et options de liste (20 px).
+Le libellé d'une option est du texte secondaire (13,5 px, 400, `--text-2`), en minuscules, et non une étiquette de champ.
+
 **Série mise en avant** (premier élément d'« À regarder ») : bandeau pleine largeur `--bande`, affiche 88 × 132,
 titre 24 px en capitales, épisode en jaune, progression jaune.
 
@@ -204,7 +225,8 @@ Badge « nouveaux épisodes » jaune collé en haut à gauche.
 
 **Bandeau de mise à jour** : fond jaune, texte noir, bouton « Recharger » noir à texte blanc.
 
-**Toast** : fond `--toast`, texte `--bg`, rayon 2 px ; rouge `--danger` en cas d'erreur.
+**Toast** : fond `--toast`, texte `--bg`, rayon 2 px ; fond rouge `--danger` en cas d'erreur, avec le même texte `--bg`
+(noir en sombre, blanc en clair).
 
 **Icônes d'interface** (onglets, retour) : trait 2 à 2,6 px, extrémités carrées, angles vifs. Exception : la coche garde des extrémités arrondies.
 
