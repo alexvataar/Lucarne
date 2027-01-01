@@ -20,7 +20,7 @@ L'interface, les commentaires du code et les messages sont en français.
    l'adresse ne doit jamais changer. Tout changement de structure passe par la procédure « Schéma » ci-dessous.
 5. **Les anciens fichiers d'export doivent rester importables** (conversion dans `migrerExport`).
 6. Chemins toujours relatifs (le site est servi sous `/Lucarne/`).
-7. **Le design est figé par `DESIGN.md`** (version 4.0.0). Toute modification visuelle le respecte ; une exception se décide
+7. **Le design est figé par `DESIGN.md`** (version 4.0.0, complétée depuis). Toute modification visuelle le respecte ; une exception se décide
    avec Christian et s'inscrit d'abord dans `DESIGN.md`.
 
 ## Fichiers
@@ -41,7 +41,8 @@ L'interface, les commentaires du code et les messages sont en français.
 - **Données d'une série** (`series`) : champs TMDB (`num`, `k`, `titre`, `original`, `langue`, `pays`, `annee`,
   `premiere`, `derniere`, `statut_tmdb`, `format`, `genres[]`, `note_tmdb`, `votes`, `saisons`, `episodes`, `duree`,
   `createur`, `acteurs[]`, `chaine`, `production`, `synopsis`, `affiche`, `fond`, `lien`) et champs personnels
-  (`statut`, `note`, `ambiance`, `theme`, `commentaire`). `s.vus` est calculé (nombre d'épisodes cochés), jamais stocké.
+  (`statut`, `note`, `ambiance`, `theme`, `commentaire`). `theme` n'est plus affiché ni modifiable depuis la 5.1.0
+  (les genres TMDB le remplacent), mais les valeurs déjà saisies restent en base et dans l'export : ne jamais les effacer. `s.vus` est calculé (nombre d'épisodes cochés), jamais stocké.
 - **`episodes[k]`** : `{maj, statut, saisons: [{n, nom, date, episodes: [{e, titre, date, duree, resume, image, note, votes, type}]}], prochain}`
   (saison 0 exclue ; `resume`, `image` = still TMDB, `note`, `votes`, `type` (finale, mid_season) ajoutés en v3, remplis à la mise à jour TMDB).
 - **`vus[k]`** : `{"saison-épisode": "AAAA-MM-JJ" | null}`. La date est celle du cochage, `null` si inconnue (reprise de l'ancien compteur).
@@ -64,17 +65,25 @@ L'interface, les commentaires du code et les messages sont en français.
   `statut` (« À voir » ou « Vu »), `vu_le` (AAAA-MM-JJ ou `null`), `note`. Ni ambiance, ni thème, ni commentaire, ni revisionnages.
   `sortie` = sortie belge si TMDB la connaît (`sortie_be`), sinon date générale ; une ressortie belge de plus d'un an est ignorée (`dateSortie`).
   Le casting est dans `casting` (sans `episodes`, trié par `ordre`), les films archivés dans `archives`. `estFilm(x)` lit la clé ; `tous()` = séries et films.
-  Affichage : mêlés aux séries dans « Ma liste », section « Films à voir » (5, puis dépliable) et « À venir » dans « À regarder ». Statistiques : séries seulement.
+  Affichage : mêlés aux séries dans « Ma liste », section « Films à voir » (5, puis dépliable) et « À venir » dans « À regarder ». Statistiques : onglet Films (v5.1).
 - **`meta`** : `reglages` (`cle` TMDB, `theme`), `listes` (statuts, ambiances, thèmes), `schema`, `derniereMaj`, `journal`, `dernierExport`,
-  `rappelReporte` (date du dernier « Plus tard »). Rappel d'export dans « À regarder » au-delà de 30 jours, report de 7 jours (`texteRappelExport`) ;
+  `rappelReporte` (date du dernier « Plus tard »), `bilans`, `bilanVu` (dernière année ouverte une fois complète), `bilanReporte`. Rappel d'export dans « À regarder » au-delà de 30 jours, report de 7 jours (`texteRappelExport`) ;
   un import reprend la date du fichier (`exporte_le`) comme `dernierExport`.
+- **Statistiques** (v5.1) : `#stats/activite` (défaut), `#stats/series` (toute la collection), `#stats/films`. Activité, Films et récapitulatifs ne comptent
+  que les dates à partir de `DEBUT_STATS` (1er janvier 2027, choix de Christian), archives comprises : `visionnages(debut, fin)`. Une date `null` n'est jamais comptée ;
+  la date est celle du cochage. Série délaissée : « En cours », reste à voir, plus de `DELAISSEE_J` (60) jours sans épisode.
+- **Récapitulatif annuel** (v5.1, `#annee/<année>`, dans `#fiche` avec la classe `bilan`, charte : `DESIGN.md` § 9) : `calculerBilan` (chiffres), `pagesBilan` (pages, omises si vides),
+  `ouvrirBilan`. Provisoire jusqu'au 31 décembre, annoncé dans « À regarder » du 31 décembre au 31 janvier (`anneeAAnnoncer`). Commencée = tous ses épisodes cochés ont une date,
+  dans l'année ou après ; terminée = statut « Terminée » et dernier épisode coché dans l'année. Les statuts n'ayant pas de date, `figerBilan` note à chaque changement
+  les séries en cours et terminées de l'année (`meta.bilans[année] = {en_cours: [k], terminees: [k]}`) : l'état du 31 décembre reste ainsi figé.
 - **Navigation** par `location.hash` (le bouton retour d'Android fonctionne) : `#regarder`, `#liste`, `#ajouter`, `#profil`,
   `#stats`, `#archives`, `#acteurs` (liste), `#fiche/<k>`, `#acteur/<id>`, `#episode/<k>/<saison>/<épisode>` (dans le même conteneur `#fiche` ;
   précédent/suivant d'un épisode remplace l'entrée d'historique).
 - **TMDB** : `tmdb()` (clé v3 ou jeton v4 `eyJ…`, reprise sur 429/5xx), `ficheSerie`, `recupererEpisodes`, `rechercherTmdb`,
   `ajouterSerie`, `ficheFilm`, `ajouterFilm`, `mettreAJour` (4 requêtes en parallèle, automatique au plus une fois par 24 h ;
   un film déjà vu n'est rafraîchi qu'au-delà de 30 jours). La recherche interroge séries et films, puis intercale les résultats.
-- **Export/import** : JSON `{format: "lucarne", version: <SCHEMA>, series, films, archives, episodes, vus, casting, acteurs, details_episodes, commentaires_episodes, listes}`.
+- **Export/import** : JSON `{format: "lucarne", version: <SCHEMA>, series, films, archives, episodes, vus, casting, acteurs, details_episodes, commentaires_episodes, listes, bilans}`
+  (`bilans` : facultatif, ajouté en 5.1.0 sans changer `SCHEMA`).
   Les exports version 1 à 3 sont convertis par `migrerExport` (`acteurs`, `details_episodes`, `commentaires_episodes` et `films` vides selon la version).
   La clé TMDB n'est jamais exportée. Le partage envoie un `.txt` (Chrome Android refuse le `.json`), le téléchargement un `.json` ; contenu identique.
   Si le partage échoue, le fichier va dans Téléchargements et l'application le dit.

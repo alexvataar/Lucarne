@@ -4,7 +4,7 @@
    Portage de Lucarne PC (interface.py, episodes.py, ajout_series.py, mise_a_jour_tmdb.py). */
 "use strict";
 
-const VERSION = "5.0.0";          // à changer en même temps que dans sw.js
+const VERSION = "5.1.0";          // à changer en même temps que dans sw.js
 const LOGO = `<img class="logo-mini" src="icons/logo.svg" alt="Lucarne" width="26" height="26">`;
 const SCHEMA = 4;                 // version de la structure des données (2 : fiches acteurs ; 3 : détails et commentaires des épisodes ; 4 : films)
 const API = "https://api.themoviedb.org/3";
@@ -15,6 +15,8 @@ const DELAI_EXPORT_J = 30;        // rappel d'export au-delà de 30 jours
 const REPORT_RAPPEL_J = 7;        // « Plus tard » masque le rappel pendant 7 jours
 const DELAI_ACTEUR_J = 90;        // une fiche acteur est rafraîchie au-delà de 90 jours
 const DELAI_FILM_VU_J = 30;       // un film déjà vu n'est rafraîchi qu'au-delà de 30 jours
+const DEBUT_STATS = "2027-01-01"; // l'activité (onglets Activité et Films, récapitulatifs) ne compte qu'à partir de cette date
+const DELAISSEE_J = 60;           // une série « En cours » est dite délaissée au-delà de 60 jours sans épisode
 const MAX_FILMS_A_VOIR = 5;       // « À regarder » : au-delà, les films à voir sont repliés
 
 const STATUTS_TMDB = { "Returning Series": "En cours de diffusion", "Ended": "Terminée", "Canceled": "Annulée",
@@ -117,7 +119,7 @@ async function chargerTout() {
 }
 function trier() { series.sort(parTitre); films.sort(parTitre); }
 const nbVus = s => Object.keys(vus[s.k] || {}).length;
-const sauverSerie = s => { const {vus: _v, ...propre} = s; return ecrire("series", s.k, propre); };
+const sauverSerie = async s => { const {vus: _v, ...propre} = s; await ecrire("series", s.k, propre); figerBilan().catch(() => {}); };
 const listes = () => {
   const l = meta.listes || {statuts: [], ambiances: [], themes: []};
   const out = {};
@@ -182,6 +184,7 @@ async function cocher(s, cocherListe, decocherListe) {
   for (const c of decocherListe || []) delete v[c];
   await ecrire("vus", s.k, v);
   vus[s.k] = v; s.vus = Object.keys(v).length;
+  figerBilan().catch(() => {});
   return s.vus;
 }
 
@@ -478,7 +481,7 @@ function rafraichirMaj() {
 // ======================================================================
 function construireExport() {
   return {format: "lucarne", version: SCHEMA, exporte_le: new Date().toISOString(), origine: "Lucarne mobile " + VERSION,
-    series: series.map(({vus: _v, ...s}) => s), films, archives, episodes, vus, casting, acteurs: fichesActeurs, details_episodes: detailsEpisodes, commentaires_episodes: commentairesEpisodes, listes: meta.listes || listes()};
+    series: series.map(({vus: _v, ...s}) => s), films, archives, episodes, vus, casting, acteurs: fichesActeurs, details_episodes: detailsEpisodes, commentaires_episodes: commentairesEpisodes, listes: meta.listes || listes(), bilans: meta.bilans || {}};
 }
 async function exporter(partager) {
   const nom = `lucarne-sauvegarde-${new Date().toLocaleString("sv-SE").slice(0, 16).replace(/[-: ]/g, "").replace(/^(\d{8})/, "$1-")}`;
@@ -542,6 +545,7 @@ async function importer(texte) {
     for (const [k, v] of Object.entries(d.vus || {})) t.objectStore("vus").put(v, k);
     for (const [k, v] of Object.entries(d.casting || {})) t.objectStore("casting").put(v, k);
     if (d.listes) t.objectStore("meta").put(d.listes, "listes");
+    t.objectStore("meta").put(d.bilans || {}, "bilans");       // absent des exports antérieurs à la 5.1.0
     t.objectStore("meta").put(SCHEMA, "schema");
     // Le fichier importé est la dernière sauvegarde connue : le rappel d'export compte à partir de sa date.
     const age = Date.now() - new Date(d.exporte_le).getTime();
@@ -588,6 +592,13 @@ function router() {
   const h = location.hash.slice(1) || "regarder";
   if (!$("#fiche").hidden && hashCourant) positionsFiche[hashCourant] = $("#fiche").scrollTop;
   hashCourant = h;
+  figerBilan().catch(() => {});
+  $("#fiche").classList.remove("bilan");
+  if (h.startsWith("annee/")) {
+    const an = Number(h.slice(6));
+    if (anneesBilan().includes(an)) { if ($("#fiche").hidden && ongletCourant) positions[ongletCourant] = window.scrollY; return ouvrirBilan(an); }
+    history.replaceState(null, "", "#stats"); return router();
+  }
   if (h.startsWith("fiche/") || h.startsWith("acteur/") || h.startsWith("episode/")) {
     if ($("#fiche").hidden && ongletCourant) positions[ongletCourant] = window.scrollY;
     if (h.startsWith("fiche/")) {
@@ -677,9 +688,11 @@ function vueRegarder() {
     if (!groupes.has(g)) groupes.set(g, []);
     groupes.get(g).push(it);
   }
-  const annonces = cal.annonces.filter(garde), rappel = texteRappelExport();
+  const annonces = cal.annonces.filter(garde), rappel = texteRappelExport(), bilanPret = anneeAAnnoncer();
   // Le rappel se place avant l'en-tête : le style de la première série dépend de « .entete-ecran + .carte-ep ».
   $("#ecran").innerHTML = `
+    ${bilanPret ? `<div class="bloc rappel-export annonce-bilan"><h2>Ton année ${bilanPret}</h2><p class="aide">${texteAnnonceBilan(bilanPret)}</p>
+      <div class="rangee"><button type="button" id="b-bilan-voir">Voir</button><button type="button" id="b-bilan-plus-tard">Plus tard</button></div></div>` : ""}
     ${rappel ? `<div class="bloc rappel-export"><p class="aide">${rappel}</p>
       <div class="rangee"><button type="button" id="b-rappel-exporter">Exporter</button><button type="button" id="b-rappel-plus-tard">Plus tard</button></div></div>` : ""}
     <div class="entete-ecran"><h1>À regarder</h1><span class="compte">${pluriel(enCours.length, "série")} en cours${films.length ? `<br>${pluriel(aVoir.length, "film")} à voir` : ""}</span></div>
@@ -697,10 +710,19 @@ function vueRegarder() {
       return `<div class="agenda-ligne" data-k="${a.k}"><span class="date">${a.date ? dateCourte(a.date) : "Date inconnue"}</span>${img(s.affiche, "w92", "")}
         <div><div class="ser">${esc(s.titre)}</div><div class="epi">${esc(a.nom)}</div></div>${estFilm(s) ? "<span></span>" : pastille(s.note)}</div>`; }).join("")}`).join("")}`;
   if (rappel) {
-    $("#b-rappel-exporter").onclick = async e => { if (await partagerExport(e.currentTarget)) { const b = $(".rappel-export"); if (b) b.remove(); } };
-    $("#b-rappel-plus-tard").onclick = async () => {
+    $("#b-rappel-exporter").onclick = async e => { const b = e.currentTarget.closest(".bloc"); if (await partagerExport(e.currentTarget)) b.remove(); };
+    $("#b-rappel-plus-tard").onclick = async e => {
+      const b = e.currentTarget.closest(".bloc");
       meta.rappelReporte = new Date().toISOString(); await ecrire("meta", "rappelReporte", meta.rappelReporte);
-      const b = $(".rappel-export"); if (b) b.remove();
+      b.remove();
+    };
+  }
+  if (bilanPret) {
+    $("#b-bilan-voir").onclick = () => { location.hash = "#annee/" + bilanPret; };
+    $("#b-bilan-plus-tard").onclick = async e => {
+      const b = e.currentTarget.closest(".bloc");
+      meta.bilanReporte = new Date().toISOString(); await ecrire("meta", "bilanReporte", meta.bilanReporte);
+      b.remove();
     };
   }
   $("#inclure-abandon").onchange = e => { inclureAbandon = e.target.checked; vueRegarder(); };
@@ -932,9 +954,9 @@ function tauxAbandon(groupes) {
   return groupes.map(([lab, l]) => { const ab = l.filter(s => s.statut === "Abandonnée").length, n = l.length;
     return [lab, n ? ab / n * 100 : 0, `${n ? Math.round(ab / n * 100) : 0} % · ${ab}/${n}`, null, n]; }).filter(p => p[4] > 0);
 }
-function lignesSeries(liste, droite) {
-  return liste.map(s => `<div class="mini" data-k="${s.k}">${img(s.affiche, "w92", "")}<span class="t">${esc(s.titre)}</span><span class="val">${droite(s)}</span></div>`).join("")
-    || `<div class="sous-titre">Aucune série.</div>`;
+function lignesSeries(liste, droite, vide = "Aucune série.") {
+  return liste.map(s => `<div class="mini" data-k="${s.archive_le ? "" : s.k}">${img(s.affiche, "w92", "")}<span class="t">${esc(s.titre)}</span><span class="val">${droite(s)}</span></div>`).join("")
+    || `<div class="sous-titre">${vide}</div>`;
 }
 const nomRegion = (() => { try { const d = new Intl.DisplayNames(["fr"], {type: "region"}); return c => { try { return d.of(c) || c; } catch (e) { return c; } }; } catch (e) { return c => c; } })();
 const nomLangue = (() => { try { const d = new Intl.DisplayNames(["fr"], {type: "language"}); return c => { try { const n = d.of(c); return n ? n[0].toUpperCase() + n.slice(1) : c; } catch (e) { return c; } }; } catch (e) { return c => c; } })();
@@ -952,6 +974,17 @@ function nuage() {
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Ta note comparée à la note TMDB">${g}</svg>`;
 }
 function vueStats() {
+  const onglet = location.hash.split("/")[1];
+  (onglet === "series" ? vueStatsSeries : onglet === "films" ? vueStatsFilms : vueStatsActivite)();
+}
+// Les trois onglets partagent l'écran « #stats » ; passer de l'un à l'autre ne crée pas d'entrée d'historique.
+function enteteStats(actif, portee) {
+  return `<button type="button" class="retour" onclick="history.back()">‹ Profil</button>
+    <div class="entete-ecran"><h1>Statistiques</h1><span class="compte">${portee}</span></div>
+    <div class="filtres">${[["activite", "Activité"], ["series", "Séries"], ["films", "Films"]].map(([c, t]) =>
+      `<button type="button" class="filtre${c === actif ? " actif" : ""}" aria-pressed="${c === actif}" onclick="location.replace('#stats/${c}')">${t}</button>`).join("")}</div>`;
+}
+function vueStatsSeries() {
   const n = series.length, notees = series.filter(estNotee);
   const paliers = PALIERS.map(([, c, lab]) => [lab, series.filter(s => classeNote(s.note) === c).length, "n" + c]);
   paliers.push(["Sans note", series.filter(s => classeNote(s.note) === 0).length, "n0"]);
@@ -974,8 +1007,7 @@ function vueStats() {
   const acteurs = [...indexActeurs.entries()].map(([id, e]) => [e.nom, e.series.filter(x => x.k.startsWith("serie_")).length, id]).filter(([, c]) => c > 1).sort((a, b) => b[1] - a[1]);
   const longues = [...series].sort((a, b) => hVues(b) - hVues(a)).slice(0, 10);
   const decs = compter(s => s.annee ? Math.floor(s.annee / 10) * 10 + "s" : null).filter(([k]) => k !== "Non renseigné").sort((a, b) => a[0].localeCompare(b[0]));
-  $("#ecran").innerHTML = `<button type="button" class="retour" onclick="history.back()">‹ Profil</button>
-    <div class="entete-ecran"><h1>Statistiques</h1><span class="compte">Séries uniquement</span></div>
+  $("#ecran").innerHTML = `${enteteStats("series", "Toute ta collection")}
     <div class="carte progression"><div class="lib"><span>Progression globale</span><span><b>${vusT.toLocaleString("fr-BE")}</b> / ${tot.toLocaleString("fr-BE")} ép. · ${tot ? Math.round(vusT / tot * 100) : 0} %</span></div>
       <div class="piste"><div style="width:${tot ? vusT / tot * 100 : 0}%"></div></div></div>
     <h2 class="titre-section">Vue d'ensemble</h2>
@@ -990,7 +1022,7 @@ function vueStats() {
     <div class="carte"><h3>Tu as plus aimé que le public</h3>${lignesSeries(plus.map(c => c.s), s => `${fr1(s.note)} / ${fr1(s.note_tmdb)} · <b class="plus-c">${signe(Number(s.note) - Number(s.note_tmdb))}</b>`)}
       <h3 style="margin-top:14px">Tu as moins aimé que le public</h3>${lignesSeries(moins.map(c => c.s), s => `${fr1(s.note)} / ${fr1(s.note_tmdb)} · <b class="moins-c">${signe(Number(s.note) - Number(s.note_tmdb))}</b>`)}</div>
     <div class="carte"><h3>Ta note moyenne par genre</h3>${barresVal(moyennePar(s => s.genres), 10)}<div class="note-bas">Genres présents dans au moins 2 séries notées.</div></div>
-    <div class="carte"><h3>Par ambiance</h3>${barresVal(moyennePar(s => s.ambiance), 10)}<h3 style="margin-top:14px">Par thème</h3>${barresVal(moyennePar(s => s.theme), 10)}</div>
+    <div class="carte"><h3>Ta note moyenne par ambiance</h3>${barresVal(moyennePar(s => s.ambiance), 10)}</div>
     <h2 class="titre-section">Ce qu'il te reste à voir</h2>
     <div class="kpis">
       <div class="kpi"><div class="l">Séries en cours</div><div class="v">${Math.round(hEnCours)} h</div><div class="l">sur ${enCours.length} séries</div></div>
@@ -1009,6 +1041,273 @@ function vueStats() {
     <div class="carte"><h3>Acteurs les plus présents</h3>${top(acteurs, 12).map(([a, c, id]) => `<a class="hbar lien-acteur" href="#acteur/${id}"><span class="lab">${esc(a)}</span>
       <div class="piste"><div style="width:${c / acteurs[0][1] * 100}%;background:var(--graph-2)"></div></div><span class="val">${c} séries</span></a>`).join("")}</div>
     <div class="carte"><h3>Séries où tu as passé le plus de temps</h3>${lignesSeries(longues, s => `${Math.round(hVues(s))} h`)}</div>`;
+}
+
+// ---------- Activité depuis le 1er janvier 2027 (version 5.1) ----------
+// Seule source : les dates de cochage (`vus`) et de visionnage des films (`vu_le`). Une date inconnue (null) n'est jamais comptée.
+// Les archives comptent aussi : archiver un titre n'efface pas ce qui a été regardé.
+const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+const MOIS_COURTS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+const majuscule = t => t ? t[0].toUpperCase() + t.slice(1) : t;
+const jourSuivant = d => { const x = new Date(d + "T12:00:00"); x.setDate(x.getDate() + 1); return x.toLocaleDateString("sv-SE"); };
+const ecartJours = (a, b) => Math.round((new Date(b + "T12:00:00") - new Date(a + "T12:00:00")) / 864e5);
+const quantieme = d => { const [, m, j] = d.split("-").map(Number); return `${j === 1 ? "1er" : j} ${MOIS[m - 1]}`; };
+const heuresFr = h => h > 0 && h < 10 ? fr1(h) : Math.round(h).toLocaleString("fr-BE");
+
+// Un élément par épisode ou film vu entre deux dates comprises : {date, x (série ou film), film, h (heures)}.
+function visionnages(debut, fin) {
+  const out = [], dans = d => d && d >= debut && d <= fin;
+  for (const x of [...tous(), ...archives]) {
+    if (estFilm(x)) { if (x.statut === "Vu" && dans(x.vu_le)) out.push({date: x.vu_le, x, film: true, h: (Number(x.duree) || 0) / 60}); continue; }
+    const v = Object.entries(vus[x.k] || {}).filter(([, d]) => dans(d));
+    if (!v.length) continue;
+    const durees = {};
+    for (const sa of (episodes[x.k] || {saisons: []}).saisons) for (const ep of sa.episodes) durees[`${sa.n}-${ep.e}`] = ep.duree;
+    for (const [c, date] of v) out.push({date, x, film: false, h: (durees[c] || Number(x.duree) || 0) / 60});
+  }
+  return out;
+}
+const somme = (l, f) => l.reduce((a, v) => a + f(v), 0);
+// Regroupe des visionnages : [[clé, heures]], du plus long au plus court.
+function heuresPar(l, f) {
+  const m = new Map();
+  for (const v of l) for (const k of [].concat(f(v)).filter(Boolean)) m.set(k, (m.get(k) || 0) + v.h);
+  return [...m.entries()].sort((a, b) => b[1] - a[1]);
+}
+function parJour(l) {
+  const m = new Map();
+  for (const v of l) m.set(v.date, (m.get(v.date) || 0) + 1);
+  return m;
+}
+function plusLongueSuite(jours) {
+  let mieux = {n: 0}, n = 0, du = null, hier = null;
+  for (const d of [...jours.keys()].sort()) {
+    if (hier && jourSuivant(hier) === d) n++; else { n = 1; du = d; }
+    if (n > mieux.n) mieux = {n, du, au: d};
+    hier = d;
+  }
+  return mieux;
+}
+const heuresParMois = l => MOIS.map((_, i) => somme(l.filter(v => Number(v.date.slice(5, 7)) === i + 1), v => v.h));
+
+function vueStatsActivite() {
+  const auj = aujourdhui(), an = Number(auj.slice(0, 4)), debut = [an + "-01-01", DEBUT_STATS].sort()[1];
+  const l = visionnages(debut, auj), eps = l.filter(v => !v.film), fi = l.filter(v => v.film), h = x => somme(x, v => v.h);
+  const jours = parJour(l), suite = plusLongueSuite(jours), mois = heuresParMois(l), max = Math.max(...mois);
+  const semaine = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"]
+    .map((j, i) => [j, h(l.filter(v => (new Date(v.date + "T12:00:00").getDay() + 6) % 7 === i))]);
+  const barresH = p => barresVal(p.map(([t, v]) => [t, v, `${heuresFr(v)} h`]), 0, "var(--graph-1)");
+  const delaissees = series.filter(s => s.statut === "En cours" && prochainAVoir(s.k) && derniereVue(s.k))
+    .map(s => ({s, d: derniereVue(s.k), j: ecartJours(derniereVue(s.k), auj)})).filter(x => x.j > DELAISSEE_J).sort((a, b) => b.j - a.j);
+  const infos = new Map(delaissees.map(x => [x.s, x])), ligne = (a, b) => `<div class="mini fixe"><span class="t">${a}</span><span class="val">${b}</span></div>`;
+  $("#ecran").innerHTML = `${enteteStats("activite", `Depuis le ${quantieme(debut)} ${an}`)}
+    ${anneesBilan().map(a => `<button type="button" class="lien-ecran" onclick="location.hash='#annee/${a}'">Ton année ${a} <span>${bilanComplet(a) ? "Récapitulatif" : "Récapitulatif provisoire"} ›</span></button>`).join("")}
+    <div class="kpis" style="margin-top:14px">
+      <div class="kpi"><div class="l">Heures en ${an}</div><div class="v">${heuresFr(h(l))} h</div></div>
+      <div class="kpi"><div class="l">Ce mois-ci</div><div class="v">${heuresFr(mois[Number(auj.slice(5, 7)) - 1])} h</div></div>
+      <div class="kpi"><div class="l">Épisodes vus</div><div class="v">${eps.length.toLocaleString("fr-BE")}</div><div class="l">${heuresFr(h(eps))} h</div></div>
+      <div class="kpi"><div class="l">Films vus</div><div class="v">${fi.length}</div><div class="l">${heuresFr(h(fi))} h</div></div></div>
+    ${l.length ? `<div class="carte"><h3>Heures par mois</h3><div class="cols">${mois.map((v, i) => `<div><span>${v ? heuresFr(v) : ""}</span><i class="${v ? "" : "nul"}" style="--h:${max ? v / max * 96 : 0}px"></i><span>${MOIS[i][0].toUpperCase()}</span></div>`).join("")}</div></div>
+    <div class="carte"><h3>Par jour de la semaine</h3>${barresH(semaine)}<div class="note-bas">Selon le jour où tu as coché.</div></div>
+    <div class="carte"><h3>Régularité</h3>${ligne("Jours avec visionnage", `${jours.size} sur ${ecartJours(debut, auj) + 1}`)}${ligne("Plus longue suite de jours", pluriel(suite.n, "jour"))}</div>
+    <div class="carte"><h3>Temps par genre</h3>${barresH(heuresPar(l, v => v.x.genres || []).slice(0, 10)) || `<div class="sous-titre">Aucun genre connu.</div>`}<div class="note-bas">Genres de TMDB. Un titre peut en avoir plusieurs.</div></div>`
+      : `<div class="vide">Rien de coché depuis le ${quantieme(debut)} ${an}. Les graphiques apparaîtront dès le premier épisode ou film vu.</div>`}
+    <div class="carte"><h3>Séries délaissées</h3>${lignesSeries(delaissees.map(x => x.s), s => `vue le ${dateFr(infos.get(s).d)} · ${infos.get(s).j} j`)}
+      <div class="note-bas">En cours, sans épisode vu depuis plus de ${DELAISSEE_J} jours.</div></div>`;
+}
+
+function vueStatsFilms() {
+  const l = visionnages(DEBUT_STATS, aujourdhui()).filter(v => v.film), vusF = l.map(v => v.x), notes = vusF.filter(estNotee);
+  const comp = notes.filter(f => Number(f.note_tmdb) > 0).map(f => ({f, d: Number(f.note) - Number(f.note_tmdb)}));
+  const moy = (x, c) => x.length ? fr1(somme(x, f => Number(f[c])) / x.length) : "–";
+  const nombre = f => { const m = new Map(); for (const x of vusF) for (const k of f(x) || []) m.set(k, (m.get(k) || 0) + 1); return [...m.entries()].sort((a, b) => b[1] - a[1]); };
+  const barresN = (p, c) => barresVal(p.map(([t, n]) => [t, n, pluriel(n, "film")]), 0, c);
+  const reals = nombre(f => f.realisation).filter(([, n]) => n > 1).slice(0, 10);
+  const ecarts = (garde, sens, cls) => lignesSeries(comp.filter(c => garde(c.d)).sort((a, b) => sens * (b.d - a.d)).slice(0, 5).map(c => c.f),
+    f => { const d = Number(f.note) - Number(f.note_tmdb); return `${fr1(f.note)} / ${fr1(f.note_tmdb)} · <b class="${cls}">${d > 0 ? "+" : ""}${fr1(d)}</b>`; }, "Aucun film.");
+  $("#ecran").innerHTML = `${enteteStats("films", "Films vus depuis le 1er janvier 2027")}
+    <div class="kpis">
+      <div class="kpi"><div class="l">Films vus</div><div class="v">${vusF.length}</div><div class="l">${heuresFr(somme(l, v => v.h))} h</div></div>
+      <div class="kpi"><div class="l">Ta note moyenne</div><div class="v">${moy(notes, "note")}</div><div class="l">TMDB : ${moy(comp.map(c => c.f), "note_tmdb")}</div></div></div>
+    ${vusF.length ? `<div class="carte"><h3>Par genre</h3>${barresN(nombre(f => f.genres), "var(--graph-1)")}<div class="note-bas">Un film peut avoir plusieurs genres.</div></div>
+    <div class="carte"><h3>Réalisateurs les plus vus</h3>${barresN(reals, "var(--graph-2)") || `<div class="sous-titre">Aucun pour l'instant.</div>`}<div class="note-bas">À partir de 2 films.</div></div>
+    <div class="carte"><h3>Tu as plus aimé que le public</h3>${ecarts(d => d > 0, 1, "plus-c")}
+      <h3 style="margin-top:14px">Tu as moins aimé que le public</h3>${ecarts(d => d < 0, -1, "moins-c")}</div>`
+      : `<div class="vide">Aucun film vu depuis le 1er janvier 2027.</div>`}`;
+}
+
+// ======================================================================
+// Récapitulatif annuel « Ton année » (version 5.1)
+// ======================================================================
+const bilanComplet = an => aujourdhui() >= an + "-12-31";
+function anneesBilan() {
+  const ans = new Set();
+  const noter = d => { if (d && d >= DEBUT_STATS && d <= aujourdhui()) ans.add(Number(d.slice(0, 4))); };
+  for (const x of [...tous(), ...archives]) if (estFilm(x)) { if (x.statut === "Vu") noter(x.vu_le); } else Object.values(vus[x.k] || {}).forEach(noter);
+  return [...ans].sort((a, b) => b - a);
+}
+const termineesEn = an => [...series, ...archives.filter(x => !estFilm(x))].filter(s => s.statut === "Terminée" && derniereVue(s.k).startsWith(String(an)));
+// Les statuts n'ont pas de date. L'état de l'année en cours est donc noté à chaque changement : au 1er janvier, celui du 31 décembre reste figé.
+async function figerBilan() {
+  const an = Number(aujourdhui().slice(0, 4));
+  if (an < Number(DEBUT_STATS.slice(0, 4))) return;
+  const etat = {en_cours: series.filter(s => s.statut === "En cours").map(s => s.k), terminees: termineesEn(an).map(s => s.k)};
+  const avant = (meta.bilans || {})[an];
+  if (avant && JSON.stringify(avant) === JSON.stringify(etat)) return;
+  meta.bilans = {...(meta.bilans || {}), [an]: etat};
+  await ecrire("meta", "bilans", meta.bilans);
+}
+// Année à annoncer dans « À regarder » : du 31 décembre au 31 janvier, tant que le récapitulatif n'a pas été ouvert.
+function anneeAAnnoncer() {
+  const auj = aujourdhui(), a = Number(auj.slice(0, 4)), an = auj.slice(5) === "12-31" ? a : auj.slice(5, 7) === "01" ? a - 1 : 0;
+  if (!an || (meta.bilanVu || 0) >= an || !anneesBilan().includes(an)) return 0;
+  if (meta.bilanReporte && Date.now() - new Date(meta.bilanReporte).getTime() < REPORT_RAPPEL_J * 864e5) return 0;
+  return an;
+}
+function texteAnnonceBilan(an) {
+  const l = visionnages(an + "-01-01", an + "-12-31"), nf = l.filter(v => v.film).length;
+  return `Ton récapitulatif est prêt : ${heuresFr(somme(l, v => v.h))} heures, ${pluriel(l.length - nf, "épisode")}, ${pluriel(nf, "film")}.`;
+}
+
+function calculerBilan(an) {
+  const fin = [an + "-12-31", aujourdhui()].sort()[0], l = visionnages(an + "-01-01", fin);
+  const eps = l.filter(v => !v.film), fi = l.filter(v => v.film), jours = parJour(l), cles = parCle();
+  for (const a of archives) cles.set(a.k, a);
+  const parSerie = heuresPar(eps, v => v.x.k).map(([k, h]) => ({s: cles.get(k), h, n: eps.filter(v => v.x.k === k).length}));
+  const heures = new Map(parSerie.map(x => [x.s.k, x.h]));
+  const notees = parSerie.map(x => x.s).filter(estNotee).sort((a, b) => b.note - a.note || heures.get(b.k) - heures.get(a.k));
+  const genres = heuresPar(l, v => v.x.genres || []);
+  // Genre le plus regardé où au moins une série est notée (TMDB a des genres réservés aux films).
+  const genreNote = (genres.find(([g]) => notees.some(s => (s.genres || []).includes(g))) || [])[0];
+  const duGenre = parSerie.map(x => x.s).filter(s => (s.genres || []).includes(genreNote));
+  const ambiances = heuresPar(eps, v => v.x.ambiance), totalAmb = somme(ambiances, a => a[1]);
+  const moyAmb = ambiances.map(([t]) => [t, notees.filter(s => s.ambiance === t)]).filter(([, x]) => x.length > 1)
+    .map(([t, x]) => [t, somme(x, s => Number(s.note)) / x.length]).sort((a, b) => b[1] - a[1])[0];
+  const etat = (meta.bilans || {})[an] || {en_cours: [], terminees: termineesEn(an).map(s => s.k)};
+  const commencees = parSerie.map(x => x.s).filter(s => Object.values(vus[s.k]).every(d => d && d >= an + "-01-01"));
+  const reels = ks => ks.map(k => cles.get(k)).filter(Boolean);
+  return {an, fin, complet: bilanComplet(an), h: somme(l, v => v.h), nEp: eps.length, nFilms: fi.length, mois: heuresParMois(l), jours, suite: plusLongueSuite(jours),
+    nJours: ecartJours(an + "-01-01", fin) + 1, parSerie, genres, mieux: notees[0], genreNote, duGenre, mieuxGenre: notees.find(s => (s.genres || []).includes(genreNote)),
+    ambiances: ambiances.slice(0, 5).map(([t, h]) => [t, h, h / totalAmb * 100]), sansAmb: somme(eps.filter(v => !v.x.ambiance), v => v.h), moyAmb, heures,
+    commencees, terminees: etat.terminees, enCours: etat.en_cours, termineesS: reels(etat.terminees), enCoursS: reels(etat.en_cours),
+    films: fi.map(v => v.x), filmsNotes: fi.map(v => v.x).filter(estNotee).sort((a, b) => b.note - a.note).slice(0, 3)};
+}
+
+function calendrierBilan(b) {
+  const palier = n => n > 4 ? 4 : n > 2 ? 3 : n, iso = (m, d) => `${b.an}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  // Trois blocs de quatre mois ; une colonne par semaine, lundi en haut ; un film compte comme un épisode.
+  return [0, 4, 8].map(m0 => {
+    const decalage = (new Date(iso(m0, 1) + "T12:00:00").getDay() + 6) % 7, cases = [];
+    for (let m = m0, i = decalage; m < m0 + 4; m++) for (let d = 1; d <= new Date(b.an, m + 1, 0).getDate(); d++, i++) {
+      const col = Math.floor(i / 7) + 2, j = iso(m, d), n = b.jours.get(j) || 0;
+      if (d === 1) cases.push(`<span style="grid-area:1/${col}">${MOIS_COURTS[m]}</span>`);
+      cases.push(`<i class="p${palier(n)}${j > b.fin ? " futur" : ""}" style="grid-area:${i % 7 + 2}/${col}"></i>`);
+    }
+    return `<div class="tiers">${["L", "", "M", "", "V", "", "D"].map((c, i) => c && `<em style="grid-area:${i + 2}/1">${c}</em>`).join("")}${cases.join("")}</div>`;
+  }).join("") + `<div class="echelle">Par jour <i></i>0<i class="p1"></i>1<i class="p2"></i>2<i class="p3"></i>3-4<i class="p4"></i>5 et +</div>`;
+}
+
+// Pages du récapitulatif : {bas: bords du rayon en bas de la page, en % de la largeur ; h: contenu}. Le rayon de chaque page part du bas de la précédente.
+// Une page sans donnée est omise.
+function pagesBilan(b) {
+  const aff = (x, t = "w185") => img(x.affiche, t, "aff"), pages = [], ajouter = (bas, h, si = true) => { if (si) pages.push({bas, h}); };
+  const m = (i, suite = "") => `class="m${suite}" style="--i:${i}"`;
+  const rang = l => { const n = Math.min(l.length, 12); return `<div class="rang" style="--pas:${n > 1 ? `min(4px, calc((100cqw - 68px - 35cqw - ${n} * min(13cqw, 8cqh)) / ${n - 1}))` : "0"}">${l.slice(0, n).map(x => aff(x)).join("")}</div>`; };
+  const bloc = (n, l, t, i) => `<div ${m(i)}><div class="gros">${n}</div>${rang(l)}<p>${n > 1 ? t : t.replace("ées", "ée")}</p></div>`;
+  const vedette = (sur, s, texte) => `<h2 ${m(0)}>${sur}</h2><div class="vedette">${aff(s, "w500")}</div>
+    <div class="note m" style="--i:2"><div class="gros">${virgule(s.note)}</div></div>
+    <div class="pied pousse"><div class="gros titre ajuste m" data-haut="11" style="--i:1">${esc(s.titre)}</div><p class="m" style="--i:3;margin-top:10px">${texte}</p></div>`;
+  const maxi = Math.max(...b.mois), iMax = b.mois.indexOf(maxi), j = Math.floor(b.h / 24), reste = Math.round(b.h - j * 24);
+  const detail = `${pluriel(b.nEp, "épisode")} et ${pluriel(b.nFilms, "film")}`, h = s => heuresFr(b.heures.get(s.k));
+
+  ajouter([0, 100], `<div class="pousse"><div class="gros m" style="font-size:12cqw">Ton année</div><div class="gros m" style="--i:2;font-size:37cqw;letter-spacing:-.06em;margin-left:-.04em;line-height:.85">${b.an}</div>
+    <p class="glisse m" style="--i:6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l7-7 7 7"/></svg>Glisse vers le haut</p>${b.complet ? "" : `<p style="font-size:13px;margin-top:8px">Provisoire : arrêté au ${quantieme(b.fin)}</p>`}</div>`);
+  ajouter([30, 86], `<h2 ${m(0)}>${b.complet ? "Tu as passé" : "Tu as déjà passé"}</h2><div class="gros nombre ajuste compteur pousse" data-n="${Math.round(b.h)}">${heuresFr(b.h)}</div>
+    <h2 class="m" style="--i:3;margin-top:2.4cqh">${b.h >= 2 ? "heures" : "heure"} devant tes séries et tes films</h2>
+    <p class="m pousse" style="--i:5">${b.h >= 24 ? `Soit <b>${reste === 24 ? pluriel(j + 1, "jour") : pluriel(j, "jour") + (reste ? ` et ${pluriel(reste, "heure")}` : "")}</b> sans t'arrêter, pour ${detail}.` : `Pour ${detail}.`}</p>`);
+  ajouter("max", `<h2 ${m(0)}>${majuscule(MOIS[iMax])}, ton mois le plus chargé</h2><p class="m" style="--i:2;margin-top:12px"><b>${heuresFr(maxi)} h</b>, soit ${Math.round(maxi / b.h * 100)} % de ton année.</p>
+    <div class="mois">${b.mois.map((v, i) => `<div class="${i === iMax ? "max" : ""}" style="--h:${v / maxi * 100}%;--i:${i}"><span>${v ? Math.round(v) || "<1" : ""}</span><span>${MOIS[i][0].toUpperCase()}</span></div>`).join("")}</div>`, maxi > 0);
+  ajouter([0, 74], `<h2 ${m(0)}>Tes séries en ${b.an}</h2><div class="trois">${bloc(b.commencees.length, b.commencees, "commencées dans l'année", 1)}${bloc(b.terminees.length, b.termineesS, "terminées dans l'année", 3)}${bloc(b.enCours.length, b.enCoursS, b.complet ? "en cours au 31 décembre" : "en cours aujourd'hui", 5)}</div>`,
+    b.commencees.length + b.terminees.length + b.enCours.length > 0);
+  ajouter([22, 100], b.mieux && vedette("Ta série la mieux notée", b.mieux, `Sur ${h(b.mieux)} h de visionnage.${Number(b.mieux.note_tmdb) > 0 ? ` Le public lui donne <b>${fr1(b.mieux.note_tmdb)}</b>.` : ""}`), !!b.mieux);
+  const autres = b.genres.slice(1, 4), tailles = [12, 9.6, 7.6];
+  ajouter([0, 46], b.genres.length && `<h2 ${m(0)}>Le genre que tu as le plus regardé</h2><div class="pousse"><div class="gros ajuste m" data-haut="30" style="--i:1;font-size:29cqw;letter-spacing:-.05em">${esc(b.genres[0][0])}</div><p class="m" style="--i:2;margin-top:8px"><b>${heuresFr(b.genres[0][1])} h</b></p></div>
+    <div class="pousse">${autres.map(([g, v], i) => `<div class="ligne m" style="--i:${i + 3}"><span class="gros" style="--t:${g.length > 16 ? 5.6 : tailles[i]}cqw">${esc(g)}</span><b>${heuresFr(v)} h</b></div>`).join("")}</div>`, b.genres.length > 0);
+  ajouter([34, 100], b.mieuxGenre && vedette(`Ta mieux notée du genre ${esc(b.genreNote)}`, b.mieuxGenre, `${b.duGenre.length > 1 ? `La première de tes <b>${b.duGenre.length} séries</b> du genre cette année.` : "La seule série du genre cette année."}${b.mieuxGenre === b.mieux ? " C'est aussi ta mieux notée, tous genres confondus." : ""}`), !!b.mieuxGenre);
+  ajouter([8, 58], `<h2 ${m(0)}>L'ambiance de ton année</h2><div class="strates">${b.ambiances.map(([t, v, p], i) => `<div class="m" style="--p:${Math.max(1, Math.round(p))};--i:${i + 1}"><span class="gros ajuste">${esc(t)}</span><b>${heuresFr(v)} h · ${Math.round(p)} %</b></div>`).join("")}</div>
+    <p ${m(6)}>${b.moyAmb ? `Celle que tu notes le mieux : <b>${esc(b.moyAmb[0])}, ${fr1(b.moyAmb[1])}</b> de moyenne.` : ""}${b.sansAmb >= .5 ? ` <span style="font-size:13px">${heuresFr(b.sansAmb)} h sans ambiance, non comptées.</span>` : ""}</p>`, b.ambiances.length > 0);
+  const [un, ...suivantes] = b.parSerie;
+  ajouter([52, 76], un && `<h2 ${m(0)}>${suivantes.length ? "Tes séries les plus regardées" : "La série que tu as regardée"}</h2><div class="premier">${aff(un.s, "w342")}<div ${m(1)}><div class="gros" style="font-size:22cqw;letter-spacing:-.05em;white-space:nowrap">${heuresFr(un.h)}<small>h</small></div><p style="margin-top:8px"><b>${esc(un.s.titre)}</b>${pluriel(un.n, "épisode")}</p></div></div>
+    <ol>${suivantes.slice(0, 4).map((x, i) => `<li ${m(i + 2)}><span class="gros">${i + 2}</span>${aff(x.s)}<b>${esc(x.s.titre)}</b><span>${heuresFr(x.h)} h</span></li>`).join("")}</ol>`, !!un);
+  const nf = b.nFilms, col = nf < 2 ? 1 : nf < 5 ? 2 : nf < 10 ? 3 : 4;
+  ajouter([4, 84], `<div class="mur" style="--col:${col}">${b.films.slice(0, 16).map(f => aff(f, "w342")).join("")}</div><div class="sol"></div><div class="films"><h2 ${m(0)}><span style="font-size:2.3em;letter-spacing:-.05em">${nf}</span> film${nf > 1 ? "s" : ""}</h2>
+    ${b.filmsNotes.length ? `<p class="m" style="--i:1;margin:8px 0 10px">${b.filmsNotes.length > 1 ? "Tes mieux notés" : "Ton mieux noté"}&nbsp;:</p>${b.filmsNotes.map((f, i) => `<div ${m(i + 2)}><span>${esc(f.titre)}</span><b>${virgule(f.note)}</b></div>`).join("")}` : ""}</div>`, nf > 0);
+  const {n, du, au} = b.suite;
+  ajouter([60, 84], `<h2 ${m(0)}>${pluriel(b.jours.size, "jour")} sur ${b.nJours}</h2><div class="an" role="img" aria-label="Calendrier ${b.an} : ${pluriel(b.jours.size, "jour")} avec visionnage, teinte selon le nombre d'épisodes vus">${calendrierBilan(b)}</div>
+    <p ${m(3)}>${n > 1 ? `<b>${n} jours d'affilée</b>, du ${du.slice(5, 7) === au.slice(5, 7) ? Number(du.slice(8)) === 1 ? "1er" : Number(du.slice(8)) : quantieme(du)} au ${quantieme(au).replace(" ", "&nbsp;")}&nbsp;: ta plus longue suite.` : "Pas encore deux jours d'affilée."}</p>`);
+  const trio = [...new Set([b.mieux, b.mieuxGenre, ...b.parSerie.map(x => x.s), ...b.films].filter(Boolean))].slice(0, 3);
+  const meme = b.mieux && un && un.s === b.mieux;
+  const phrases = [b.mieux && `<b>${esc(b.mieux.titre)}</b>, ta mieux notée${meme ? " et ta plus regardée" : ""}.`, un && !meme && `<b>${esc(un.s.titre)}</b>, ta plus regardée.`, b.genres.length && `<b>${esc(b.genres[0][0])}</b>, ton genre.`, b.ambiances.length && `<b>${esc(b.ambiances[0][0])}</b>, ton ambiance.`].filter(Boolean);
+  ajouter([0, 100], `<div class="marque"><img src="icons/logo.svg" alt="" width="42" height="42"><h2 style="font-size:7.6cqw">Mon année ${b.an}</h2></div>
+    <div class="gros pousse m" style="font-size:min(${b.h >= 1000 ? 26 : 36}cqw,20cqh);letter-spacing:-.06em;line-height:.85;white-space:nowrap">${heuresFr(b.h)}<small>h</small></div>
+    <div class="cases m" style="--i:1">${[[b.nEp, "épisode"], [nf, "film"], [b.jours.size, "jour"], [b.commencees.length, "commencée"], [b.terminees.length, "terminée"], [b.enCours.length, "en cours"]].map(([x, t]) => `<div><div class="gros">${x}</div>${t}${x > 1 && t !== "en cours" ? "s" : ""}</div>`).join("")}</div>
+    <div class="trio m" style="--i:2">${trio.map(x => aff(x, "w342")).join("")}</div><p class="m" style="--i:3;margin-top:12px;max-width:none;font-size:15px">${phrases.join(" ")}</p>`);
+  return pages;
+}
+
+function ouvrirBilan(an) {
+  ficheOuverte = null; acteurOuvert = null; episodeOuvert = null;
+  document.body.classList.add("fiche-ouverte");
+  const f = $("#fiche"), pages = pagesBilan(calculerBilan(an)), calme = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  f.hidden = false; f.classList.add("bilan"); f.scrollTop = 0;
+  const vue = (trace, cls = "") => `<svg class="fenetre${cls}" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${trace}</svg>`;
+  f.innerHTML = `<div class="scene"><div class="piste-bilan" tabindex="0" aria-label="Récapitulatif ${an}, à faire glisser vers le haut">${pages.map((p, i) => `<section>
+      ${i ? "" : vue(`<path d="M0 0H100V43L0 27Z" fill="#1C1C1C"/><path d="M0 27L100 43V44L0 28Z" fill="#3A3A3A"/>`)}<div class="couche base">${p.h}</div><div class="couche lit" aria-hidden="true">${p.h}</div>
+      ${i ? "" : vue(`<path d="M33 12L69 18V35L33 29Z" fill="#FFE57A"/><path d="M30.5 10L71.5 16.8V36.8L30.5 30ZM33 12.3V28.7L69 34.7V18.3Z" fill="#FFFFFF" fill-rule="evenodd"/><path d="M50 15l2 .3v16.7l-2-.3zM33 20l36 6v1L33 21z" fill="#FFFFFF"/>`)}</section>`).join("")}</div>
+    <div class="rail" aria-hidden="true">${pages.map(() => "<i></i>").join("")}</div>
+    <button type="button" class="fermer" aria-label="Fermer le récapitulatif"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div>`;
+  const piste = f.querySelector(".piste-bilan"), sections = [...piste.querySelectorAll("section")], rail = [...f.querySelectorAll(".rail i")];
+  f.querySelector(".fermer").onclick = () => history.length > 1 ? history.back() : (location.hash = "#stats");
+
+  function dessinerRayon() {
+    if (!piste.isConnected) return obs.disconnect();
+    const L = piste.clientWidth, g = piste.getBoundingClientRect().left; if (!L) return;
+    let haut = [0, 0];
+    pages.forEach((p, i) => {
+      let bas = p.bas;
+      if (bas === "max") { const r = sections[i].querySelector(".base .mois .max").getBoundingClientRect(); bas = [(r.left - g) / L * 100, (r.right - g) / L * 100]; }   // la lumière se resserre sur la colonne du mois
+      sections[i].style.setProperty("--f", i ? `${haut[0]}% -1px, ${haut[1]}% -1px, ${bas[1]}% calc(100% + 1px), ${bas[0]}% calc(100% + 1px)` : "30.5% 30%, 71.5% 36.8%, 100% 52%, 100% 101%, 0% 101%, 0% 43%");
+      haut = bas;
+    });
+    // Un titre trop long est réduit, jamais coupé (data-haut : hauteur maximale en % de l'écran).
+    f.querySelectorAll(".ajuste").forEach(e => {
+      const origine = e.dataset.taille ?? (e.dataset.taille = e.style.fontSize), max = (Number(e.dataset.haut) || 100) / 100 * piste.clientHeight;
+      e.style.fontSize = origine;
+      for (let t = parseFloat(getComputedStyle(e).fontSize); t > 14 && (e.scrollWidth > e.clientWidth + 1 || e.offsetHeight > max); t *= .94) e.style.fontSize = t + "px";
+    });
+  }
+  let ici = -1;
+  function compterHeures() {
+    const els = f.querySelectorAll(".compteur"), fin = Number(els[0].dataset.n), t0 = performance.now(), texte = els[0].textContent;
+    const pas = t => { const p = Math.min(1, Math.max(0, (t - t0) / 1200)); els.forEach(e => e.textContent = p < 1 ? Math.round(fin * (1 - (1 - p) ** 3)).toLocaleString("fr-BE") : texte); if (p < 1) requestAnimationFrame(pas); };
+    requestAnimationFrame(pas);
+  }
+  function activer(i) {
+    if (i === ici || !sections[i]) return; ici = i;
+    rail.forEach((r, j) => r.classList.toggle("ici", j === i));
+    if (sections[i].classList.contains("vu")) return;
+    sections[i].classList.add("vu");
+    if (i === 1 && !calme && Number(f.querySelector(".compteur").dataset.n) >= 10) compterHeures();
+  }
+  piste.addEventListener("scroll", () => activer(Math.round(piste.scrollTop / piste.clientHeight)), {passive: true});
+  piste.addEventListener("keydown", e => {
+    const sens = {ArrowDown: 1, PageDown: 1, " ": 1, ArrowUp: -1, PageUp: -1}[e.key]; if (!sens) return;
+    e.preventDefault(); const s = sections[Math.max(0, Math.min(sections.length - 1, ici + sens))]; s.scrollIntoView({behavior: calme ? "auto" : "smooth"});
+  });
+  const obs = new ResizeObserver(dessinerRayon); obs.observe(piste);
+  document.fonts.ready.then(dessinerRayon);
+  activer(0); piste.focus({preventScroll: true});
+  if (bilanComplet(an) && (meta.bilanVu || 0) < an) { meta.bilanVu = an; ecrire("meta", "bilanVu", an).catch(() => {}); }
 }
 
 // ======================================================================
@@ -1049,8 +1348,7 @@ function ouvrirFiche(s) {
         <div class="grille2">
           <label>Statut<select id="f-statut">${options(l.statuts, s.statut)}</select></label>
           <label>Note (sur 10)<input type="text" id="f-note" inputmode="decimal" value="${s.note == null ? "" : esc(virgule(s.note))}"><div class="err-champ" id="e-note"></div></label>
-          <label>Ambiance<select id="f-ambiance">${options(l.ambiances, s.ambiance)}</select></label>
-          <label>Thème<select id="f-theme">${options(l.themes, s.theme)}</select></label>
+          <label class="large">Ambiance<select id="f-ambiance">${options(l.ambiances, s.ambiance)}</select></label>
           <label class="large">Commentaire<textarea id="f-commentaire" placeholder="Ton avis une fois la série terminée">${esc(s.commentaire || "")}</textarea></label>
         </div>
         <div class="sous-titre">Chaque modification est enregistrée automatiquement.</div></div>
@@ -1067,7 +1365,7 @@ function ouvrirFiche(s) {
     const b = $("#lire-suite"); b.hidden = false;
     b.onclick = () => { const r = syn.classList.toggle("replie"); b.textContent = r ? "Lire la suite" : "Réduire"; };
   }
-  for (const id of ["f-statut", "f-ambiance", "f-theme"]) $("#" + id).onchange = () => enregistrerAvis();
+  for (const id of ["f-statut", "f-ambiance"]) $("#" + id).onchange = () => enregistrerAvis();
   $("#f-note").onchange = () => enregistrerAvis();
   $("#f-commentaire").onchange = () => enregistrerAvis();
   $("#archiver").onclick = async () => {
@@ -1094,8 +1392,8 @@ function lireNote() {
 async function enregistrerAvis() {
   const s = ficheOuverte; if (!s) return;
   const note = lireNote(); if (note === undefined) return;
-  Object.assign(s, {statut: $("#f-statut").value || null, note, ambiance: $("#f-ambiance").value || null,
-    theme: $("#f-theme").value || null, commentaire: $("#f-commentaire").value.trim() || null});
+  // « theme » n'est plus affiché depuis la 5.1.0 : ne pas l'écrire ici, la valeur déjà saisie reste dans les données et l'export.
+  Object.assign(s, {statut: $("#f-statut").value || null, note, ambiance: $("#f-ambiance").value || null, commentaire: $("#f-commentaire").value.trim() || null});
   try { await sauverSerie(s); toast("Enregistré"); $("#f-tete").className = `tete c${classeNote(s.note)}`; }
   catch (e) { toast("Échec de l'enregistrement : " + e.message, true); }
 }
