@@ -7,6 +7,7 @@ une exception se décide avec Christian et s'inscrit ici avant d'être codée.
 Précisée le 28 décembre 2026 (version 4.0.2) : toast d'erreur, jaune sur fond clair, cases à cocher, pastilles de note.
 Complétée le 28 décembre 2026 (version 4.1.1) : « É » affiché « E » dans les textes en capitales.
 Complétée le 28 décembre 2026 (version 5.0.0) : badge « Film », filtres et fiche des films.
+Complétée le 1er janvier 2027 (version 5.1.0) : onglets de Statistiques et récapitulatif annuel (§ 9, exception au jaune rare).
 
 Source des valeurs : `app.css` et `icons/` de la version 4.0.0, corrigés par la 4.0.2. En cas d'écart entre ce document et le code,
 le code est corrigé, pas la charte (sauf décision contraire de Christian).
@@ -222,6 +223,11 @@ Badge « nouveaux épisodes » jaune collé en haut à gauche.
 
 **Blocs et indicateurs** (Profil, Statistiques, Fiche) : aplat `--surface-2`, angles droits ; indicateurs chiffrés en 26 px 800.
 
+**Onglets de Statistiques** : trois pilules de filtre (Activité, Séries, Films) sous le titre. Heures par mois : douze colonnes `--graph-1`, valeur au-dessus,
+initiale du mois en dessous, trait `--border-strong` pour un mois vide.
+
+**Annonce du récapitulatif** (« À regarder », du 31 décembre au 31 janvier) : même bloc que le rappel d'export, avec un titre, placé au-dessus de lui.
+
 **Rappel d'export** (« À regarder », au-dessus du titre, au-delà de 30 jours sans export) : bloc `--surface-2`, texte 13 px `--text`,
 deux boutons secondaires « Exporter » et « Plus tard ». Jamais de jaune : l'action principale de l'écran reste la coche.
 
@@ -263,3 +269,24 @@ ils ont leur section et la même coche que les épisodes. La date de visionnage 
 - Texte jaune sur fond clair, texte blanc sur fond jaune.
 - Nouvelle couleur d'accent, nouvelle police, police chargée depuis Internet.
 - Recolorer ou déformer le logo.
+
+---
+
+## 9. Récapitulatif annuel « Ton année » (exception, version 5.1.0)
+
+Écran à part, décidé avec Christian le 1er janvier 2027. Il déroge à trois règles, **ici seulement** : le jaune y est abondant,
+les pages sont animées, et l'écran reste noir et jaune dans les deux thèmes. Le reste de la charte s'applique : Manrope 800 en capitales
+(`--police-capitales`), angles droits, ni ombre ni dégradé, texte noir sur jaune, blanc sur noir, jamais de jaune sur blanc.
+
+- **Principe** : une information par page, en très grand. Pages plein écran, changées par glissement vers le haut.
+- **Rayon** : la lumière jaune `#F5C400` tombe de la lucarne de l'ouverture et traverse toutes les pages sans interruption : le bas du rayon
+  d'une page est le haut du rayon de la suivante. Le texte est noir dans le rayon, blanc dehors, et change de couleur au bord exact.
+  Le rayon se resserre sur la colonne du mois le plus chargé.
+- **Fond** hors du rayon : `#0B0B0B` ; colonnes des mois `#2E2E2E`.
+- **Affiches** : vraies affiches TMDB, en couleurs. Seule la page des films les laisse en gris sombre hors du rayon.
+- **Calendrier** : une case par jour, une colonne par semaine (lundi en haut), trois blocs de quatre mois, sur fond noir même dans le rayon.
+  Cinq teintes selon le nombre d'épisodes et de films du jour : `#242424` (0), `#5C4A06` (1), `#927506` (2), `#C59E03` (3-4), `#F5C400` (5 et plus).
+- **Mouvement** : le texte monte de 36 px à la première arrivée sur la page (0,7 s), les colonnes poussent, le nombre d'heures défile.
+  Aucune animation si Android demande de les réduire.
+- **Fermer** : croix blanche sur carré noir de 44 px, en haut à droite ; le bouton retour d'Android ferme aussi.
+- **Repères** : traits blancs à droite, le trait long indique la page en cours.
